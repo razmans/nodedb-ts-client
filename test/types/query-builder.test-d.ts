@@ -17,13 +17,13 @@ const any = createClient({ url: "http://localhost", credential: "x" }).collectio
 // These tests run through `tsc --noEmit` (npm run typecheck); the bodies are never executed.
 describe("compile-time checking", () => {
   it("accepts well-typed filters", () => {
-    expectTypeOf(users.where("name", "=", "a")).toEqualTypeOf<Query<User>>();
+    expectTypeOf(users.where("name", "==", "a")).toEqualTypeOf<Query<User>>();
     users.where("age", ">", 1);
     users.where("age", "in", [1, 2]);
     users.where("name", "like", "a%");
     users.where("email", "is null");
-    users.where("nickname", "=", "x");
-    users.where("email", "=", "a@b.c");
+    users.where("nickname", "==", "x");
+    users.where("email", "==", "a@b.c");
     users.where((f) => f.where("age", "<", 1));
     users.query().orderBy("age", "desc").limit(1).offset(0);
   });
@@ -35,18 +35,23 @@ describe("compile-time checking", () => {
 
   it("rejects unknown fields", () => {
     // @ts-expect-error no such field
-    users.where("nope", "=", 1);
+    users.where("nope", "==", 1);
     // @ts-expect-error no such field
     users.query().orderBy("nope");
   });
 
+  it('rejects a single "=" as an operator', () => {
+    // @ts-expect-error equality is written "=="
+    users.where("age", "=", 18);
+  });
+
   it("rejects values of the wrong type", () => {
     // @ts-expect-error age is a number
-    users.where("age", "=", "18");
+    users.where("age", "==", "18");
     // @ts-expect-error name is a string
     users.where("name", "in", [1, 2]);
     // @ts-expect-error null goes through is null
-    users.where("email", "=", null);
+    users.where("email", "==", null);
     // @ts-expect-error a list needs array
     users.where("age", "in", 5);
   });
@@ -64,13 +69,13 @@ describe("compile-time checking", () => {
 
   it("applies the same checks inside or and not", () => {
     // @ts-expect-error unknown field in a branch
-    users.query().or((f) => f.where("nope", "=", 1));
+    users.query().or((f) => f.where("nope", "==", 1));
     // @ts-expect-error wrong value in a branch
-    users.query().not((f) => f.where("age", "=", "x"));
+    users.query().not((f) => f.where("age", "==", "x"));
   });
 
   it("is permissive for an untyped Collection", () => {
-    any.where("whatever", "=", 1);
+    any.where("whatever", "==", 1);
     any.where("whatever", ">", "x");
     expectTypeOf(any.query().find()).toEqualTypeOf<Promise<AnyDocument[]>>();
   });

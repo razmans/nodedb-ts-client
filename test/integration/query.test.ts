@@ -29,7 +29,7 @@ const ids = (docs: { id: string }[]) => docs.map((d) => d.id).sort();
 describe("Query filters against the Server", () => {
   it("finds with every comparison operator", async () => {
     const c = await people();
-    expect(ids(await c.where("name", "=", "Bob").find())).toEqual(["p2"]);
+    expect(ids(await c.where("name", "==", "Bob").find())).toEqual(["p2"]);
     expect(ids(await c.where("age", "!=", 25).find())).toEqual(["p1", "p3", "p5"]);
     expect(ids(await c.where("age", ">", 30).find())).toEqual(["p3"]);
     expect(ids(await c.where("age", ">=", 30).find())).toEqual(["p1", "p3"]);
@@ -55,13 +55,13 @@ describe("Query filters against the Server", () => {
 
   it("combines where calls with AND", async () => {
     const c = await people();
-    expect(ids(await c.where("city", "=", "Oslo").where("age", ">", 30).find())).toEqual(["p3"]);
+    expect(ids(await c.where("city", "==", "Oslo").where("age", ">", 30).find())).toEqual(["p3"]);
   });
 
   it("groups with or and not", async () => {
     const c = await people();
     const orQuery = c.query().or(
-      (f) => f.where("name", "=", "Ann"),
+      (f) => f.where("name", "==", "Ann"),
       (f) => f.where("age", "<", 20),
     );
     expect(ids(await orQuery.find())).toEqual(["p1", "p5"]);
@@ -71,7 +71,7 @@ describe("Query filters against the Server", () => {
       ids(
         await c
           .query()
-          .not((f) => f.where("city", "=", "Oslo"))
+          .not((f) => f.where("city", "==", "Oslo"))
           .find(),
       ),
     ).toEqual(["p2", "p4", "p5"]);
@@ -81,26 +81,26 @@ describe("Query filters against the Server", () => {
           .query()
           .not((f) =>
             f.or(
-              (g) => g.where("age", "=", 25),
-              (g) => g.where("age", "=", 19),
+              (g) => g.where("age", "==", 25),
+              (g) => g.where("age", "==", 19),
             ),
           )
           .find(),
       ),
     ).toEqual(["p1", "p3"]);
     expect(
-      ids(await c.where((f) => f.where("city", "=", "Oslo").where("score", "=", 7)).find()),
+      ids(await c.where((f) => f.where("city", "==", "Oslo").where("score", "==", 7)).find()),
     ).toEqual(["p3"]);
   });
 
   it("returns an empty list when nothing matches", async () => {
     const c = await people();
-    expect(await c.where("name", "=", "Nobody").find()).toEqual([]);
+    expect(await c.where("name", "==", "Nobody").find()).toEqual([]);
   });
 
   it("returns whole Documents", async () => {
     const c = await people();
-    expect(await c.where("name", "=", "Cy").find()).toEqual([PEOPLE[2]]);
+    expect(await c.where("name", "==", "Cy").find()).toEqual([PEOPLE[2]]);
   });
 });
 
@@ -121,7 +121,7 @@ describe("negative filters and null (pinned Server behaviour, not normalised)", 
       ids(
         await c
           .query()
-          .not((f) => f.where("b", "=", "x"))
+          .not((f) => f.where("b", "==", "x"))
           .find(),
       ),
     ).toEqual(["2", "3", "4"]);
@@ -167,8 +167,8 @@ describe("Query ordering, paging and count", () => {
   it("counts, with and without a Filter", async () => {
     const c = await people();
     expect(await c.query().count()).toBe(5);
-    expect(await c.where("city", "=", "Oslo").count()).toBe(2);
-    expect(await c.where("city", "=", "Mars").count()).toBe(0);
+    expect(await c.where("city", "==", "Oslo").count()).toBe(2);
+    expect(await c.where("city", "==", "Mars").count()).toBe(0);
     expect(await c.where("age", "<", 30).orderBy("age").count()).toBe(3);
   });
 
@@ -180,7 +180,7 @@ describe("Query ordering, paging and count", () => {
 
   it("lets a half-built query be reused", async () => {
     const c = await people();
-    const oslo = c.where("city", "=", "Oslo");
+    const oslo = c.where("city", "==", "Oslo");
     expect(await oslo.count()).toBe(2);
     expect(await oslo.where("age", ">", 30).count()).toBe(1);
     expect(await oslo.count()).toBe(2);
@@ -227,7 +227,7 @@ describe("a hostile Filter value never changes which Documents match", () => {
     const items = await collectionWith(["safe", "other", ...HOSTILE]);
     const total = HOSTILE.length + 2;
     for (const payload of HOSTILE) {
-      const exact = (await items.where("label", "=", payload).find()).map((d) => d.label);
+      const exact = (await items.where("label", "==", payload).find()).map((d) => d.label);
       expect(exact).toEqual([payload]);
       expect(await items.where("label", "!=", payload).count()).toBe(total - 1);
       expect((await items.where("label", "in", [payload, "safe"]).find()).length).toBe(2);
@@ -236,8 +236,8 @@ describe("a hostile Filter value never changes which Documents match", () => {
         await items
           .query()
           .or(
-            (f) => f.where("label", "=", payload),
-            (f) => f.where("label", "=", "safe"),
+            (f) => f.where("label", "==", payload),
+            (f) => f.where("label", "==", "safe"),
           )
           .count(),
       ).toBe(2);
@@ -264,7 +264,7 @@ describe("a hostile Filter value never changes which Documents match", () => {
         stored += 1;
         held.set(raw, (held.get(raw) ?? 0) + 1);
         // Equality finds exactly the Documents holding the value (this one, plus any repeat).
-        const found = await items.where("label", "=", raw).find();
+        const found = await items.where("label", "==", raw).find();
         expect(found.every((d) => d.label === raw)).toBe(true);
         expect(found.length).toBe(held.get(raw));
         expect(found.map((d) => d.id)).toContain(doc.id);

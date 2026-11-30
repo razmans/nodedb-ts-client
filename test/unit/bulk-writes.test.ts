@@ -25,7 +25,7 @@ describe("bulk write SQL", () => {
 
   it("deleteWhere sends one DELETE and returns the affected count", async () => {
     const { sent, query } = setup([{ affected: 4 }]);
-    expect(await query.where("name", "=", "x'; DROP").deleteWhere()).toBe(4);
+    expect(await query.where("name", "==", "x'; DROP").deleteWhere()).toBe(4);
     expect(sent).toEqual([`DELETE FROM "users" WHERE "name" = 'x''; DROP'`]);
   });
 
@@ -43,7 +43,7 @@ describe("bulk write SQL", () => {
 
   it("{ all: true } does not widen a Filter that has conditions", async () => {
     const { sent, query } = setup();
-    await query.where("age", "=", 1).deleteWhere({ all: true });
+    await query.where("age", "==", 1).deleteWhere({ all: true });
     expect(sent).toEqual([`DELETE FROM "users" WHERE "age" = 1`]);
   });
 

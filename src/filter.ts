@@ -47,11 +47,19 @@ export function assertBuild(token: unknown): void {
   }
 }
 
-const COMPARISONS = new Set(["=", "!=", ">", ">=", "<", "<="]);
+const COMPARISONS = new Set(["==", "!=", ">", ">=", "<", "<="]);
+
+/** The SQL spelling of the comparison operators that differ from the Filter's. */
+const SQL_COMPARISON: Readonly<Record<string, string>> = { "==": "=", "!=": "<>" };
 
 function compileCondition(args: readonly unknown[]): string {
   const [field, operator, value] = args;
   if (typeof operator !== "string") throw new ValidationError("A Filter needs an operator");
+  if (operator === "=") {
+    throw new ValidationError(
+      'A single "=" is not an operator; write "==" to compare for equality',
+    );
+  }
   const column = quoteIdentifier(field as string);
   if (COMPARISONS.has(operator)) {
     if (value === null) {
@@ -59,8 +67,7 @@ function compileCondition(args: readonly unknown[]): string {
         `Cannot compare a field with null using "${operator}"; use "is null" or "is not null"`,
       );
     }
-    const sqlOperator = operator === "!=" ? "<>" : operator;
-    return `${column} ${sqlOperator} ${serializeValue(value)}`;
+    return `${column} ${SQL_COMPARISON[operator] ?? operator} ${serializeValue(value)}`;
   }
   switch (operator) {
     case "in":
@@ -123,7 +130,7 @@ export abstract class Filterable<T> {
   protected abstract withConditions(conditions: readonly string[]): this;
 
   /** Adds a condition. Several `where` calls combine with AND. */
-  where<K extends FieldOf<T>>(field: K, operator: "=" | "!=", value: ValueOf<T, K>): this;
+  where<K extends FieldOf<T>>(field: K, operator: "==" | "!=", value: ValueOf<T, K>): this;
   where<K extends OrderedFieldOf<T>>(
     field: K,
     operator: ">" | ">=" | "<" | "<=",

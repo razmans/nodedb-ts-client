@@ -66,7 +66,7 @@ describe("numbers with an exponent against the live Server", () => {
           const stored = await col.insert({ id: `r${i}`, n });
           expect(stored.n).toBe(n);
           expect(await col.get(`r${i}`)).toEqual({ id: `r${i}`, n });
-          const found = await col.where("n", "=", n).find();
+          const found = await col.where("n", "==", n).find();
           expect(found.map((d) => d.id)).toEqual([`r${i}`]);
         }
       } finally {

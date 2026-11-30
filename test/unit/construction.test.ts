@@ -32,7 +32,7 @@ describe("Query and Filter cannot be built from raw SQL by a public caller", () 
   });
 
   it("the supported paths still work", async () => {
-    await q.where((f) => f.where("id", "=", "a").or((b) => b.where("id", "=", "b"))).find();
+    await q.where((f) => f.where("id", "==", "a").or((b) => b.where("id", "==", "b"))).find();
     expect(sent.at(-1)).toBe(`SELECT * FROM "users" WHERE "id" = 'a' AND "id" = 'b'`);
   });
 });

@@ -39,7 +39,7 @@ describe("top-level Document and patch must be plain objects", () => {
     await expect(col.update("a", v)).rejects.toThrow(ValidationError);
     await expect(
       createQuery<{ id: string }>("things", async () => [])
-        .where("id", "=", "a")
+        .where("id", "==", "a")
         .updateWhere(v),
     ).rejects.toThrow(ValidationError);
     expect(sent).toHaveLength(0);
