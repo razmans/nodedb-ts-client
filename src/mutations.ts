@@ -42,6 +42,20 @@ function checkObject(value: unknown, what: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+/**
+ * The `SET` clause for a patch, validated: a non-empty plain object without `id` or `undefined`.
+ * Shared by `update` and `Query.updateWhere`.
+ */
+export function buildAssignments(patch: unknown): string {
+  const object = checkObject(patch, "A patch");
+  const fields = Object.keys(object);
+  if (fields.length === 0) throw new ValidationError("A patch must have at least one field");
+  if (fields.includes("id")) throw new ValidationError("A patch cannot change `id`");
+  return fields
+    .map((field) => `${quoteIdentifier(field)} = ${serializeField(object[field])}`)
+    .join(", ");
+}
+
 function hasId(row: Record<string, unknown> | undefined): row is Record<string, unknown> {
   return row !== undefined && (typeof row.id === "string" || typeof row.id === "number");
 }
@@ -58,15 +72,9 @@ export function createMutations<T extends { id: DocumentId }>(
   return {
     async update(id, patch, options) {
       const key = checkId(id);
-      const fields = Object.keys(checkObject(patch, "A patch"));
-      if (fields.length === 0) throw new ValidationError("A patch must have at least one field");
-      if (fields.includes("id")) throw new ValidationError("A patch cannot change `id`");
-      const assignments = fields.map(
-        (field) =>
-          `${quoteIdentifier(field)} = ${serializeField((patch as Record<string, unknown>)[field])}`,
-      );
+      const assignments = buildAssignments(patch);
       const rows = await run(
-        `UPDATE ${table} SET ${assignments.join(", ")} WHERE ${idPredicate(key)} RETURNING *`,
+        `UPDATE ${table} SET ${assignments} WHERE ${idPredicate(key)} RETURNING *`,
         options,
       );
       // A zero-row UPDATE ... RETURNING answers with a `{result: "{\"affected\":0}"}` row, not an

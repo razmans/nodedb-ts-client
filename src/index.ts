@@ -38,6 +38,7 @@ export {
 } from "./filter.js";
 export type { Mutations } from "./mutations.js";
 export {
+  type BulkWriteOptions,
   createQuery,
   Query,
   type QueryCallOptions,
