@@ -1,6 +1,6 @@
 {
   "name": "nodedb-ts-client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Typed, injection-safe TypeScript HTTP client for NodeDB.",
   "license": "Apache-2.0",
   "repository": {

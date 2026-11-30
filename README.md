@@ -4,7 +4,7 @@ A typed, injection-safe TypeScript HTTP client for [NodeDB](https://github.com/N
 
 Terms with a capital letter (Server, Database, Collection, Document, Credential, Filter, Raw SQL) are defined in [CONTEXT.md](CONTEXT.md).
 
-> Status: 0.1.0, the first release. The API is small and tested, but it is still 0.x, so minor versions may change it.
+> Status: 0.2.0. The API is small and tested, but it is still 0.x, so minor versions may change it. Since 0.1.0, equality in `where` is written `"=="` instead of `"="`.
 
 ## Contents
 
