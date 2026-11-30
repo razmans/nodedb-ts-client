@@ -224,6 +224,26 @@ users.query().orderBy("nope"); // error: no such field
 An untyped Collection (`db.collection("x")`) accepts any field and value, and `find()` returns `AnyDocument[]`.
 
 For writes that apply to the Documents a Filter selects, `query.toFilter()` returns the Filter alone and `filterToSql(filter)` gives its SQL condition (no `WHERE`).
+## Update, delete and upsert one Document
+
+```ts
+// update: change some fields; returns the Document as stored, or null if there is no such Document.
+const updated = await notes.update("n1", { text: "edited", tags: ["x"] }); // Note | null
+const gone = await notes.update("nope", { text: "x" }); // null, nothing written
+await notes.update("n1", { tags: null }); // null sets a field to null
+
+// delete: true if a Document was removed, false if none existed.
+const removed = await notes.delete("n1"); // true
+await notes.delete("n1"); // false
+
+// upsert: write whether or not the id exists; returns the Document as stored.
+const stored = await notes.upsert({ id: "n9", text: "hello", tags: [] });
+```
+
+- `update` patches only the given fields. The patch must be a non-empty plain object (an empty patch is a `ValidationError`), must not contain `id` (a `ValidationError`; the Server also refuses to change a primary key), and may not hold `undefined` (use `null`). Values are serialized as in `insert`.
+- `upsert` needs an `id` (a `ValidationError` without one). On an existing Document it is a **merge**: the fields you give are overwritten and the fields you leave out keep their value, so it is not a full replace. To replace a Document wholesale, `delete` then `insert`.
+- Ids and values are escaped like everything else, so hostile strings stay data. Each method takes the same optional last argument `{ database, readConsistency, signal }`.
+- A call that times out or is aborted may still have been applied.
 
 ## Secure connection
 

@@ -72,6 +72,14 @@ Pinned by `test/integration/query.test.ts`.
 - `x IN (1, NULL)` is accepted, but the library rejects a `null` inside an `in` list because `NOT IN` with a null is a classic never-matches trap in SQL.
 - `LIKE` uses `%` and `_` as wildcards; how to escape them literally was not verified.
 
+## UPSERT, UPDATE of arrays and ids (found in ticket #9)
+
+- `UPSERT INTO c (cols) VALUES (...) RETURNING *` works on schemaless and strict Collections and returns the full stored Document. Without `RETURNING` it returns `[{"tag":"UPSERT","type":"execution"}]`.
+- On an existing Document UPSERT is a **merge**, not a replace: the given fields are overwritten and fields not given keep their value. On an absent id it inserts.
+- UPSERT without an `id`, or with `id` NULL, is a 409 on a strict Collection (`primary key 'id' cannot be NULL or omitted`), but on a **schemaless** Collection a NULL id is stored as a null id. The library therefore requires a non-null `id` for `upsert` itself. An unknown column on a strict Collection is a 400.
+- Bracket-form arrays (`SET tags = ['z']`) **do work** in UPDATE SET, as does `ARRAY['z']`; the library uses `ARRAY[...]`.
+- `UPDATE ... SET id = 'x'` is a 409 (`primary_key_immutable`), on both kinds.
+
 ## Escaping
 
 - String literal: double every `'`. Backslash is a literal character (no escape processing, so do not double it). Unicode, emoji, `"` and raw newlines are fine. `E'...'` strings are unsupported (400).
@@ -85,6 +93,5 @@ Pinned by `test/integration/query.test.ts`.
 ## Not verified
 
 - NUL bytes and dollar-quoted strings in literals.
-- Bracket-form array literals in UPDATE SET (`SET tags = ['z']`).
 - CORS support (only matters for later browser work).
 - `NaN`/`Infinity` and `bigint` handling beyond 2^53.

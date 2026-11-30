@@ -36,6 +36,7 @@ export {
   type TextFieldOf,
   type ValueOf,
 } from "./filter.js";
+export type { Mutations } from "./mutations.js";
 export {
   createQuery,
   Query,

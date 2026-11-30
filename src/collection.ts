@@ -1,4 +1,5 @@
 import { ProtocolError, ValidationError } from "./errors.js";
+import { createMutations, type Mutations } from "./mutations.js";
 import { createQuery, type Query } from "./query-builder.js";
 import { quoteIdentifier, serializeField, serializeValue } from "./serializer.js";
 
@@ -31,7 +32,8 @@ export interface CollectionCallOptions {
   signal?: AbortSignal;
 }
 
-export interface Collection<T extends { id: DocumentId }, G extends boolean = false> {
+export interface Collection<T extends { id: DocumentId }, G extends boolean = false>
+  extends Mutations<T> {
   /** Stores one Document and returns it as stored, including a Server-generated `id`. */
   insert(doc: Insertable<T, G>, options?: CollectionCallOptions): Promise<T>;
   /**
@@ -102,6 +104,7 @@ export function createCollection<T extends { id: DocumentId }, G extends boolean
       (createQuery<T>(name, run).where as (...a: unknown[]) => Query<T>)(
         ...args,
       )) as Query<T>["where"],
+    ...createMutations<T>(name, run),
     async insert(doc, options) {
       const [stored] = await insertRows([doc], options);
       return stored as T;
