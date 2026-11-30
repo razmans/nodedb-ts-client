@@ -12,6 +12,25 @@ npm install @razman/nodedb-ts-client
 
 The package has no runtime dependencies and ships ESM, CommonJS and bundled type declarations.
 
+## Serializing values and identifiers
+
+The Server has no bind parameters, so the library turns every value and identifier into SQL text through a strict serializer. Strings are single-quoted with `'` doubled (a backslash is an ordinary character on the Server and is left alone); finite numbers, booleans, `null`, `bigint` and `Date` (as an ISO-8601 UTC string) are supported. Anything else (`undefined`, `NaN`, `Infinity`, functions, symbols, objects) throws a `ValidationError` instead of being coerced. Identifiers must match `[A-Za-z_][A-Za-z0-9_]{0,62}` and are double-quoted, which makes them case-sensitive on the Server.
+
+```ts
+import { quoteIdentifier, serializeValue, ValidationError } from "@razman/nodedb-ts-client";
+
+serializeValue("it's"); // 'it''s'
+serializeValue(42n); // 42
+serializeValue(new Date("2024-01-02T03:04:05Z")); // '2024-01-02T03:04:05.000Z'
+quoteIdentifier("users"); // "users"
+
+try {
+  serializeValue(Number.NaN);
+} catch (e) {
+  console.log(e instanceof ValidationError); // true
+}
+```
+
 ## Quick start
 
 ### What the Server needs first

@@ -69,7 +69,11 @@ export class ConnectionError extends NodeDbError {
 export class QueryError extends NodeDbError {}
 
 /** The caller's input or configuration is invalid; raised before any request is sent. */
-export class ValidationError extends NodeDbError {}
+export class ValidationError extends NodeDbError {
+  constructor(message: string, init: NodeDbErrorInit = {}) {
+    super(message, { code: "VALIDATION_ERROR", ...init });
+  }
+}
 
 /** The response is not what the v1 protocol promises: redirect, wrong Content-Type, malformed body. */
 export class ProtocolError extends NodeDbError {}

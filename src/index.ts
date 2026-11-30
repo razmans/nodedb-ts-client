@@ -19,6 +19,7 @@ export {
   type RateLimitInfo,
   ValidationError,
 } from "./errors.js";
+export { quoteIdentifier, serializeValue } from "./serializer.js";
 export {
   createFetchTransport,
   type Transport,
