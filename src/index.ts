@@ -8,6 +8,18 @@ export {
   type SqlOptions,
 } from "./client.js";
 export {
+  AuthenticationError,
+  ConnectionError,
+  type ConnectionFailure,
+  NodeDbError,
+  type NodeDbErrorInit,
+  ProtocolError,
+  QueryError,
+  RateLimitError,
+  type RateLimitInfo,
+  ValidationError,
+} from "./errors.js";
+export {
   createFetchTransport,
   type Transport,
   type TransportRequest,

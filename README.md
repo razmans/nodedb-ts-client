@@ -2,7 +2,7 @@
 
 A TypeScript HTTP client for [NodeDB](https://github.com/NodeDB-Lab/nodedb): typed, injection-safe CRUD against a remote NodeDB **Server**. Terms such as Server, Collection and Document are defined in [CONTEXT.md](CONTEXT.md).
 
-> Status: early (0.x). Only Raw SQL is implemented so far; the public API may change freely.
+> Status: early (0.x). Only Raw SQL and the safe transport are implemented so far; the public API may change freely.
 
 ## Install
 
@@ -45,7 +45,78 @@ const eventual = await db.sql<User>("SELECT id, name FROM users", {
 });
 ```
 
-`sql` sends Raw SQL as-is: the library does not escape anything for you, so never splice untrusted input into the string. A non-2xx response throws an `Error` containing the status and the Server's message.
+`sql` sends Raw SQL as-is: the library does not escape anything for you, so never splice untrusted input into the string.
+
+## Secure connection
+
+The client refuses plain `http://` for any host except `localhost`, `127.0.0.1` and `::1`, because the Credential would cross the network unencrypted. `createClient` throws a `ValidationError` for such a URL. Use `https://`; if you really run on a trusted private network without TLS, opt out explicitly:
+
+```ts
+createClient({ url: "http://10.0.0.5:6480", credential, allowInsecure: true });
+```
+
+Redirects are never followed: a redirect response throws a `ProtocolError`, so `Authorization` can never be forwarded to another origin. Every request sends `Accept: application/vnd.nodedb.v1+json`, and a response with any other `Content-Type` throws a `ProtocolError`. The library never retries a request and never logs anything.
+
+## Timeouts and cancellation
+
+Each request times out after `timeoutMs` (default 30000). Pass an `AbortSignal` per call to cancel earlier. Both surface as a `ConnectionError`, with `reason` set to `"timeout"` or `"aborted"`.
+
+```ts
+const db = createClient({ url, credential, timeoutMs: 5_000 });
+
+const controller = new AbortController();
+setTimeout(() => controller.abort(), 1_000);
+try {
+  await db.sql("SELECT * FROM big_collection", { signal: controller.signal });
+} catch (err) {
+  if (err instanceof ConnectionError && err.reason === "aborted") {
+    // cancelled by us
+  }
+}
+```
+
+A timed-out or aborted write may still have been applied by the Server; check before repeating it.
+
+## Handling errors
+
+Every error extends `NodeDbError` and carries `status` (HTTP status, when a response arrived), `serverMessage` (the Server's text) and `code` (e.g. `NDB-5001`, when sent).
+
+| Class                 | When                                                                                 | Extra                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `AuthenticationError` | 401 or 403: missing, invalid or ungranted Credential                                 |                                                                                                                               |
+| `RateLimitError`      | 429                                                                                  | `rateLimit` (`limit`, `remaining`, `reset` as strings: an unlimited Server reports 18446744073709551615), `retryAfterSeconds` |
+| `ConnectionError`     | no response: network failure, timeout, abort                                         | `reason`: `"network" \| "timeout" \| "aborted"`                                                                               |
+| `QueryError`          | any other error status: bad SQL (400), unknown Collection (404), conflict (409), 5xx |                                                                                                                               |
+| `ValidationError`     | invalid client options, raised before any request                                    |                                                                                                                               |
+| `ProtocolError`       | redirect, wrong `Content-Type`, or a 2xx body that is not `{ rows }`                 |                                                                                                                               |
+
+```ts
+import {
+  AuthenticationError,
+  ConnectionError,
+  QueryError,
+  RateLimitError,
+  createClient,
+} from "@razman/nodedb-ts-client";
+
+try {
+  await db.sql("SELECT id FROM users");
+} catch (err) {
+  if (err instanceof RateLimitError) {
+    await sleep((err.retryAfterSeconds ?? 1) * 1000); // you decide whether to retry
+  } else if (err instanceof AuthenticationError) {
+    // refresh or fix the Credential
+  } else if (err instanceof QueryError) {
+    console.error(err.status, err.serverMessage);
+  } else if (err instanceof ConnectionError) {
+    // err.reason tells network, timeout and abort apart
+  } else {
+    throw err;
+  }
+}
+```
+
+Errors never contain the `Authorization` header, and a Credential echoed back inside a Server message is replaced with `[REDACTED]`. The failing SQL is left out of errors unless you create the client with `debug: true`, which sets `err.sql`; Raw SQL can contain sensitive values, so keep that off in production.
 
 ## Supported Node versions
 
