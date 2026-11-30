@@ -1,6 +1,6 @@
 import type { CollectionCallOptions, DocumentId } from "./collection.js";
 import { ProtocolError, ValidationError } from "./errors.js";
-import { quoteIdentifier, serializeField, serializeValue } from "./serializer.js";
+import { isPlainObject, quoteIdentifier, serializeField, serializeValue } from "./serializer.js";
 
 type SqlRunner = (
   sql: string,
@@ -35,8 +35,14 @@ function checkId(id: unknown): string | number {
   return id;
 }
 
-function checkObject(value: unknown, what: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+/** The value as a record, or a `ValidationError` unless it is a plain object (not an array, class instance, Map, ...). */
+export function checkObject(value: unknown, what: string): Record<string, unknown> {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value) ||
+    !isPlainObject(value)
+  ) {
     throw new ValidationError(`${what} must be a plain object`);
   }
   return value as Record<string, unknown>;

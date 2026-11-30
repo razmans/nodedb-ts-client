@@ -1,5 +1,6 @@
 import { describe, expectTypeOf, it } from "vitest";
-import { type AnyDocument, createClient, type Query } from "../../src/index.js";
+import * as api from "../../src/index.js";
+import { type AnyDocument, createClient, type Filter, type Query } from "../../src/index.js";
 
 type User = {
   id: string;
@@ -72,5 +73,18 @@ describe("compile-time checking", () => {
     any.where("whatever", "=", 1);
     any.where("whatever", ">", "x");
     expectTypeOf(any.query().find()).toEqualTypeOf<Promise<AnyDocument[]>>();
+  });
+});
+
+describe("Filter and Query are types only", () => {
+  it("cannot be constructed by a public caller", () => {
+    // @ts-expect-error exported with `export type`, so there is no value to construct
+    new api.Filter<User>(["1=1; DROP COLLECTION x"]);
+    // @ts-expect-error likewise
+    new api.Query<User>('"users"', async () => []);
+    const f: Filter<User> | undefined = undefined;
+    const q: Query<User> | undefined = undefined;
+    void f;
+    void q;
   });
 });

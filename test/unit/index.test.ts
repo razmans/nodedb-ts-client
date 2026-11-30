@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta
 describe("package entry point", () => {
   it("exports the public API", () => {
     expect(api.createClient).toBeTypeOf("function");
-    expect(api.Query).toBeTypeOf("function");
+    expect(api.createQuery).toBeTypeOf("function");
     expect(api.ValidationError).toBeTypeOf("function");
   });
 

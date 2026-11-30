@@ -88,6 +88,10 @@ Pinned by `test/integration/query.test.ts`.
 - Identifier: wrap in `"`. Quoting is case-preserving; unquoted identifiers fold to lowercase, so `"Users"` and `users` are different Collections. Do **not** try to escape a `"` inside an identifier: `CREATE COLLECTION "a""b"` is a 400 (`identifier must not contain double quotes`), and although a doubled `"` in a field name happened to work on a schemaless Collection in the pinned image, it is not a supported path. The library therefore refuses any identifier that does not match `^[A-Za-z_][A-Za-z0-9_]{0,62}$` (a `ValidationError`) and never needs to escape one.
 - `schema.table` names are rejected (400); `--` and `/* */` comments are accepted; empty SQL is a 400.
 
+## Numbers with an exponent
+
+The serializer writes a number with `String(value)`, so very large or small magnitudes come out as `1e+21` or `1e-7`. Verified on schemaless and strict (`FLOAT`) Collections: an exponent literal is accepted in INSERT and in a filter, reads back as the same number (`1e+21`, `1e-7`, `1.5e+300`, `5e-324`) and matches `WHERE n = <literal>`. A plain decimal expansion is **worse**: on a schemaless Collection `0.0000001` and `0.1` are stored as strings, and on a strict one `123456789012345680000` reads back as `1.2345678901234568e+20` but matches nothing in a filter. So the library keeps `String(value)`. Pinned by `test/integration/serializer.test.ts`.
+
 ## Multiple statements
 
 `;`-separated statements in one request are accepted and their rows are concatenated in one array. A parse or plan error in any statement rejects the whole request before anything runs. A **runtime** failure (e.g. duplicate key in the second statement) does **not** roll back earlier statements: a request is not atomic and HTTP has no BEGIN/COMMIT. Do not rely on multi-statement requests for atomicity.

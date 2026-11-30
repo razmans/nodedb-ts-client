@@ -1,5 +1,5 @@
 import { ProtocolError, ValidationError } from "./errors.js";
-import { createMutations, type Mutations } from "./mutations.js";
+import { checkObject, createMutations, type Mutations } from "./mutations.js";
 import { createQuery, type Query } from "./query-builder.js";
 import { quoteIdentifier, serializeField, serializeValue } from "./serializer.js";
 
@@ -66,12 +66,7 @@ export function createCollection<T extends { id: DocumentId }, G extends boolean
     options?: CollectionCallOptions,
   ): Promise<T[]> {
     if (docs.length === 0) return [];
-    const objects = docs.map((doc) => {
-      if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
-        throw new ValidationError("A Document must be a plain object");
-      }
-      return doc as Record<string, unknown>;
-    });
+    const objects = docs.map((doc) => checkObject(doc, "A Document"));
     const fields = Object.keys(objects[0] as Record<string, unknown>);
     if (fields.length === 0) throw new ValidationError("A Document must have at least one field");
     const shape = [...fields].sort().join("\0");

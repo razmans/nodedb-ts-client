@@ -135,6 +135,46 @@ describe("typed errors", () => {
     expect(s.requests).toHaveLength(1); // no automatic retry
   });
 
+  it("maps 401, 403 and 429 from a gateway without the NodeDB media type, keeping the rate-limit data", async () => {
+    for (const status of [401, 403, 429]) {
+      const s = await fake((_req, res) => {
+        res.writeHead(status, {
+          "content-type": "text/html",
+          "retry-after": "9",
+          "x-ratelimit-remaining": "0",
+        });
+        res.end("<html>gateway says no, token=ndb_real_key</html>");
+      });
+      const err = await createClient({ url: s.url, credential: "ndb_real_key" })
+        .sql("SELECT 1")
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(status === 429 ? RateLimitError : AuthenticationError);
+      const e = err as AuthenticationError | RateLimitError;
+      expect(e.status).toBe(status);
+      expect(e.serverMessage).toContain("gateway says no");
+      expect(e.serverMessage).not.toContain("ndb_real_key");
+      expect(e.message).not.toContain("ndb_real_key");
+      if (e instanceof RateLimitError) {
+        expect(e.retryAfterSeconds).toBe(9);
+        expect(e.rateLimit).toEqual({ remaining: "0" });
+      }
+    }
+  });
+
+  it("still maps a non-NodeDB 5xx, 4xx other than those three, and 2xx to ProtocolError", async () => {
+    for (const status of [200, 404, 502, 503]) {
+      const s = await fake((_req, res) => {
+        res.writeHead(status, { "content-type": "text/html" });
+        res.end("<html>proxy</html>");
+      });
+      const err = await createClient({ url: s.url, credential: "k" })
+        .sql("SELECT 1")
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ProtocolError);
+      expect((err as ProtocolError).status).toBe(status);
+    }
+  });
+
   it("maps other failures to QueryError, including plain-text bodies and the Server code", async () => {
     const a = await fake((_req, res) =>
       json(res, 400, { error: "parse error: bad", code: "NDB-5001" }),

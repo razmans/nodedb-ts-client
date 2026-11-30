@@ -65,7 +65,8 @@ export function quoteIdentifier(name: string): string {
 
 const MAX_DEPTH = 64;
 
-function isPlainObject(value: object): value is Record<string, unknown> {
+/** True for `{}` literals and null-prototype objects; false for class instances, Map, Set, boxed values. */
+export function isPlainObject(value: object): value is Record<string, unknown> {
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 }

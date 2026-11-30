@@ -20,6 +20,13 @@ import { createFetchTransport, type Transport, type TransportResponse } from "./
 
 const ACCEPT = "application/vnd.nodedb.v1+json";
 const DEFAULT_TIMEOUT_MS = 30_000;
+// Node (and browsers) silently shorten a timer above 2^31 - 1 ms to 1 ms, and AbortSignal.timeout
+// throws on a non-integer, so this is the largest value the runtime honours.
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+// Visible ASCII only: a token is a header value, and fetch throws a TypeError on anything else.
+const TOKEN_CHARS = /^[\x21-\x7E]+$/;
+// Printable ASCII, no leading or trailing space: a header value fetch accepts unchanged.
+const DATABASE_CHARS = /^[\x21-\x7E](?:[\x20-\x7E]*[\x21-\x7E])?$/;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** A token, or a sync/async function returning one. Functions are called on every request and never cached. */
@@ -101,12 +108,36 @@ function mediaType(contentType: string | undefined): string {
   return (contentType ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
 }
 
+// The message never echoes the token: it is the secret.
+function checkToken(token: unknown): string {
+  if (typeof token !== "string" || !TOKEN_CHARS.test(token)) {
+    throw new ValidationError(
+      "The Credential must be a non-empty string of visible ASCII characters (is the environment variable set?)",
+    );
+  }
+  return token;
+}
+
+function checkDatabase(database: string | undefined): string | undefined {
+  if (database === undefined) return undefined;
+  if (typeof database !== "string" || !DATABASE_CHARS.test(database)) {
+    throw new ValidationError(
+      "A Database name must be a non-empty string of printable ASCII characters without surrounding spaces",
+    );
+  }
+  return database;
+}
+
 export function createClient(options: ClientOptions): Client {
   const base = validateUrl(options.url, options.allowInsecure === true);
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  if (!(timeoutMs > 0) || !Number.isFinite(timeoutMs)) {
-    throw new ValidationError("timeoutMs must be a positive, finite number of milliseconds");
+  const timeoutMs = options.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : options.timeoutMs;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) {
+    throw new ValidationError(
+      `timeoutMs must be an integer number of milliseconds from 1 to ${MAX_TIMEOUT_MS}`,
+    );
   }
+  if (typeof options.credential !== "function") checkToken(options.credential);
+  checkDatabase(options.database);
   const transport = options.transport ?? createFetchTransport();
   const endpoint = `${base.origin}${base.pathname.replace(/\/+$/, "")}/v1/query`;
 
@@ -115,14 +146,15 @@ export function createClient(options: ClientOptions): Client {
       sql: string,
       callOptions: SqlOptions = {},
     ): Promise<T[]> {
-      const token =
-        typeof options.credential === "function" ? await options.credential() : options.credential;
+      const token = checkToken(
+        typeof options.credential === "function" ? await options.credential() : options.credential,
+      );
+      const database = checkDatabase(callOptions.database ?? options.database);
       const headers: Record<string, string> = {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         Accept: ACCEPT,
       };
-      const database = callOptions.database ?? options.database;
       if (database !== undefined) headers["X-NodeDB-Database"] = database;
 
       const payload: { sql: string; read_consistency?: ReadConsistency } = { sql };
@@ -130,8 +162,7 @@ export function createClient(options: ClientOptions): Client {
         payload.read_consistency = callOptions.readConsistency;
 
       const failure: NodeDbErrorInit = options.debug ? { sql } : {};
-      const redact = (text: string) =>
-        token.length > 0 ? text.split(token).join("[REDACTED]") : text;
+      const redact = (text: string) => text.split(token).join("[REDACTED]");
 
       const timeout = AbortSignal.timeout(timeoutMs);
       const signal = callOptions.signal ? AbortSignal.any([callOptions.signal, timeout]) : timeout;
@@ -176,9 +207,15 @@ export function createClient(options: ClientOptions): Client {
           { ...failure, status },
         );
       }
-      if (res.headers && mediaType(res.headers["content-type"]) !== ACCEPT) {
+      const foreign =
+        res.headers !== undefined && mediaType(res.headers["content-type"]) !== ACCEPT;
+      // 401, 403 and 429 keep their typed errors even from a gateway that answers without the
+      // NodeDB media type, so callers can still branch on them. Any other foreign response is a
+      // ProtocolError.
+      const authOrRate = status === 401 || status === 403 || status === 429;
+      if (foreign && !authOrRate) {
         throw new ProtocolError(
-          `NodeDB response (${status}) has unexpected Content-Type "${res.headers["content-type"] ?? ""}"; expected ${ACCEPT}`,
+          `NodeDB response (${status}) has unexpected Content-Type "${res.headers?.["content-type"] ?? ""}"; expected ${ACCEPT}`,
           { ...failure, status, serverMessage: redact(res.body.slice(0, 500)) },
         );
       }
@@ -196,7 +233,7 @@ export function createClient(options: ClientOptions): Client {
         });
       }
 
-      const parsedError = parseErrorBody(res.body);
+      const parsedError = foreign ? { message: res.body.slice(0, 500) } : parseErrorBody(res.body);
       const serverMessage = redact(parsedError.message);
       const init: NodeDbErrorInit = {
         ...failure,

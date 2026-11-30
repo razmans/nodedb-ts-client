@@ -26,9 +26,10 @@ export {
   type RateLimitInfo,
   ValidationError,
 } from "./errors.js";
+// Types only: the constructors take compiled SQL, so they must not be reachable from outside.
+export type { Filter } from "./filter.js";
 export {
   type FieldOf,
-  Filter,
   type FilterGroup,
   filterToSql,
   type OrderedFieldOf,
@@ -36,10 +37,10 @@ export {
   type ValueOf,
 } from "./filter.js";
 export type { Mutations } from "./mutations.js";
+export type { Query } from "./query-builder.js";
 export {
   type BulkWriteOptions,
   createQuery,
-  Query,
   type QueryCallOptions,
   type QueryRunner,
   type SortDirection,

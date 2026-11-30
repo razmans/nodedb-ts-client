@@ -1,5 +1,5 @@
 import { ProtocolError, ValidationError } from "./errors.js";
-import { type FieldOf, Filter, Filterable, filterToSql } from "./filter.js";
+import { BUILD, type FieldOf, Filter, Filterable, filterToSql } from "./filter.js";
 import { buildAssignments } from "./mutations.js";
 import { quoteIdentifier } from "./serializer.js";
 
@@ -45,24 +45,29 @@ export class Query<T> extends Filterable<T> {
   readonly #run: QueryRunner;
   readonly #paging: Paging;
 
+  /** @internal */
   constructor(
+    token: symbol,
     table: string,
     run: QueryRunner,
     conditions: readonly string[] = [],
     paging: Paging = { order: [], limit: undefined, offset: undefined },
   ) {
-    super(conditions);
+    super(token, conditions);
     this.#table = table;
     this.#run = run;
     this.#paging = paging;
   }
 
   protected withConditions(conditions: readonly string[]): this {
-    return new Query<T>(this.#table, this.#run, conditions, this.#paging) as this;
+    return new Query<T>(BUILD, this.#table, this.#run, conditions, this.#paging) as this;
   }
 
   #withPaging(change: Partial<Paging>): Query<T> {
-    return new Query<T>(this.#table, this.#run, this.conditions, { ...this.#paging, ...change });
+    return new Query<T>(BUILD, this.#table, this.#run, this.conditions, {
+      ...this.#paging,
+      ...change,
+    });
   }
 
   /** Orders the results; call again to add a tie-breaking field. Direction defaults to `"asc"`. */
@@ -86,7 +91,7 @@ export class Query<T> extends Filterable<T> {
 
   /** The Filter part of this Query (conditions only, no ordering or paging). */
   toFilter(): Filter<T> {
-    return new Filter<T>(this.conditions);
+    return new Filter<T>(BUILD, this.conditions);
   }
 
   #where(): string {
@@ -179,5 +184,5 @@ export class Query<T> extends Filterable<T> {
 }
 
 export function createQuery<T>(name: string, run: QueryRunner): Query<T> {
-  return new Query<T>(quoteIdentifier(name), run);
+  return new Query<T>(BUILD, quoteIdentifier(name), run);
 }

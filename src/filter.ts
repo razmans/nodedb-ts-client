@@ -31,6 +31,22 @@ export type TextFieldOf<T> = {
 /** A callback that builds a group of conditions on an empty Filter. */
 export type FilterGroup<T> = (filter: Filter<T>) => Filter<T>;
 
+/**
+ * Proof of construction from inside the library. `Filter` and `Query` hold SQL fragments that are
+ * already compiled and trusted, so a caller must never be able to build one from raw text. The
+ * token is not exported from the package entry point.
+ * @internal
+ */
+export const BUILD: unique symbol = Symbol("nodedb-ts-client.build");
+
+export function assertBuild(token: unknown): void {
+  if (token !== BUILD) {
+    throw new TypeError(
+      "Filter and Query cannot be constructed directly; use collection.query() or collection.where()",
+    );
+  }
+}
+
 const COMPARISONS = new Set(["=", "!=", ">", ">=", "<", "<="]);
 
 function compileCondition(args: readonly unknown[]): string {
@@ -79,7 +95,7 @@ function compileAll(conditions: readonly string[]): string {
 }
 
 function runGroup<T>(group: FilterGroup<T>, what: string): readonly string[] {
-  const built: unknown = group(new Filter<T>());
+  const built: unknown = group(new Filter<T>(BUILD));
   if (!(built instanceof Filter) || built.conditions.length === 0) {
     throw new ValidationError(`${what} needs a Filter with at least one condition`);
   }
@@ -97,7 +113,9 @@ export abstract class Filterable<T> {
    */
   readonly conditions: readonly string[];
 
-  constructor(conditions: readonly string[] = []) {
+  /** @internal */
+  constructor(token: symbol, conditions: readonly string[] = []) {
+    assertBuild(token);
     this.conditions = conditions;
   }
 
@@ -151,7 +169,7 @@ export abstract class Filterable<T> {
 /** A typed builder expression that selects Documents. Build one with `where`, `or` and `not`. */
 export class Filter<T> extends Filterable<T> {
   protected withConditions(conditions: readonly string[]): this {
-    return new Filter<T>(conditions) as this;
+    return new Filter<T>(BUILD, conditions) as this;
   }
 }
 

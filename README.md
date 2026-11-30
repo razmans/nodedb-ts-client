@@ -125,6 +125,8 @@ console.log(people.length, eventual.length); // 1 1
 
 `createClient` options: `url`, `credential`, and optionally `database`, `timeoutMs`, `allowInsecure`, `debug` and `transport` (replaces the built-in `fetch` transport, for tests or proxies).
 
+`createClient` and `sql` throw a `ValidationError` before any request for: a `credential` (or the string a `credential` function returns) that is not a non-empty string of visible ASCII characters (an unset environment variable shows up here; the message never contains the Credential), a `database` that is not printable ASCII without surrounding spaces, and a `timeoutMs` that is not an integer from 1 to 2147483647 (larger values would be silently cut to 1 ms by the runtime).
+
 Raw SQL is sent exactly as written. The library escapes nothing in it, so **never splice untrusted input into a Raw SQL string**; use the typed Collection API below for that.
 
 ### Insert and get Documents
@@ -192,7 +194,7 @@ console.log(event.id); // a numeric string such as "1" on a schemaless Collectio
 | array                                 | `ARRAY[...]`                             | elements may be any supported value; an object inside an array is stored as JSON text |
 | plain object (`{}` or null prototype) | JSON string literal, nested to any depth | `Date` inside becomes an ISO string, `bigint` an exact number                         |
 
-Rejected with a `ValidationError`, before any request is sent: `undefined` (also nested; give `null` instead), `NaN`, `Infinity`, functions, symbols, `Map`, `Set`, `Uint8Array`, class instances, boxed primitives, an invalid `Date`, a circular structure, nesting deeper than 64 levels, and a Collection or field name that is not `[A-Za-z_][A-Za-z0-9_]{0,62}`. A Document must be a non-empty plain object.
+Rejected with a `ValidationError`, before any request is sent: `undefined` (also nested; give `null` instead), `NaN`, `Infinity`, functions, symbols, `Map`, `Set`, `Uint8Array`, class instances, boxed primitives, an invalid `Date`, a circular structure, nesting deeper than 64 levels, and a Collection or field name that is not `[A-Za-z_][A-Za-z0-9_]{0,62}`. A Document must be a non-empty plain object, and so must a patch; class instances, `Map`, `Set` and boxed values are refused at the top level too.
 
 **`insertMany`** sends **one** `INSERT ... VALUES (...), (...) RETURNING *` statement:
 
@@ -418,8 +420,8 @@ Every error extends `NodeDbError` and carries `status` (HTTP status, when a resp
 
 | Class                 | When                                                                                 | Extra                                                                                                                         |
 | --------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `AuthenticationError` | 401 or 403: missing, invalid or ungranted Credential                                 |                                                                                                                               |
-| `RateLimitError`      | 429                                                                                  | `rateLimit` (`limit`, `remaining`, `reset` as strings: an unlimited Server reports 18446744073709551615), `retryAfterSeconds` |
+| `AuthenticationError` | 401 or 403: missing, invalid or ungranted Credential (also from a gateway)           |                                                                                                                               |
+| `RateLimitError`      | 429 (also from a gateway)                                                            | `rateLimit` (`limit`, `remaining`, `reset` as strings: an unlimited Server reports 18446744073709551615), `retryAfterSeconds` |
 | `ConnectionError`     | no response: network failure, timeout, abort                                         | `reason`: `"network" \| "timeout" \| "aborted"`                                                                               |
 | `QueryError`          | any other error status: bad SQL (400), unknown Collection (404), conflict (409), 5xx |                                                                                                                               |
 | `ValidationError`     | invalid client options or input, raised before any request                           |                                                                                                                               |
@@ -459,12 +461,12 @@ try {
 
 Two details that matter:
 
-- **The `Content-Type` check turns any non-NodeDB response into a `ProtocolError`, even a 5xx.** The client requires `application/vnd.nodedb.v1+json` on every response, so an error page from a load balancer or proxy (a 502 or 503 as `text/html`, for example) surfaces as a `ProtocolError` with its `status`, not as a `QueryError`. Treat a `ProtocolError` as "something other than NodeDB answered".
+- **The `Content-Type` check turns a non-NodeDB response into a `ProtocolError`, even a 5xx.** The client requires `application/vnd.nodedb.v1+json`, so an error page from a load balancer or proxy (a 502 or 503 as `text/html`, for example) surfaces as a `ProtocolError` with its `status`, not as a `QueryError`. Treat a `ProtocolError` as "something other than NodeDB answered". The exception is 401, 403 and 429: these keep their `AuthenticationError` and `RateLimitError` even when a gateway sends them without the NodeDB media type (`serverMessage` is then the first 500 characters of the body, and `Retry-After` and the rate-limit headers are still read), so you can always branch on them.
 - The library never retries a request. A `RateLimitError` or a `ConnectionError` is yours to handle.
 
 ### Timeouts and cancellation
 
-Each request times out after `timeoutMs` (default 30000). Pass an `AbortSignal` per call to cancel earlier. Both surface as a `ConnectionError`, with `reason` set to `"timeout"` or `"aborted"`. The signal works on `sql`, every Collection method and every Query method.
+Each request times out after `timeoutMs` (default 30000, an integer up to 2147483647). Pass an `AbortSignal` per call to cancel earlier. Both surface as a `ConnectionError`, with `reason` set to `"timeout"` or `"aborted"`. The signal works on `sql`, every Collection method and every Query method.
 
 ```ts
 import { ConnectionError, createClient } from "@razman/nodedb-ts-client";
@@ -638,7 +640,7 @@ The order is a plan, not a promise.
 | `QueryError` 404                                                           | The Collection does not exist (create it first), or the name has the wrong case: quoted names are case-sensitive.                                                                                                                       |
 | `QueryError` 409                                                           | A duplicate `id`, or an omitted `id` on a strict Collection with no default. Use `generatedId` only where the Server really generates ids.                                                                                              |
 | `QueryError` 400                                                           | The Server rejected the SQL: a parse error in Raw SQL, or a column that does not exist on a strict Collection. `err.serverMessage` says which.                                                                                          |
-| `ProtocolError: unexpected Content-Type`                                   | Something other than NodeDB answered, such as a proxy error page (even a 5xx), a wrong URL path or a non-NodeDB service. Check the URL and the proxy; `err.status` and `err.serverMessage` (the first 500 characters of the body) help. |
+| `ProtocolError: unexpected Content-Type`                                   | Something other than NodeDB answered, such as a proxy error page (a 5xx or a 404; 401, 403 and 429 stay typed), a wrong URL path or a non-NodeDB service. Check the URL and the proxy; `err.status` and `err.serverMessage` (the first 500 characters of the body) help. |
 | `ProtocolError` about a redirect                                           | The URL redirects (for example `http` to `https`). Redirects are never followed so the Credential cannot leak; use the final URL.                                                                                                       |
 | A nested object or float comes back as a string                            | Normal on a schemaless Collection: see [What comes back](#what-comes-back-read-back-quirks-and-number-precision).                                                                                                                       |
 | A large integer is off by a few units                                      | The 2^53 limit: see [Number precision](#number-precision).                                                                                                                                                                              |
@@ -650,9 +652,9 @@ The order is a plan, not a promise.
 
 Everything below is exported from the package root.
 
-- **Functions and classes:** `createClient`, `Query`, `createQuery`, `Filter`, `filterToSql`, `serializeValue`, `serializeField`, `quoteIdentifier`, `createFetchTransport`.
+- **Functions:** `createClient`, `createQuery` (validates and quotes the table name), `filterToSql`, `serializeValue`, `serializeField`, `quoteIdentifier`, `createFetchTransport`.
 - **Errors:** `NodeDbError`, `AuthenticationError`, `RateLimitError`, `ConnectionError`, `QueryError`, `ValidationError`, `ProtocolError`.
-- **Types:** `Client`, `ClientOptions`, `Credential`, `ReadConsistency`, `SqlOptions`, `Collection`, `CollectionOptions`, `CollectionCallOptions`, `AnyDocument`, `DocumentId`, `Insertable`, `Mutations`, `QueryCallOptions`, `BulkWriteOptions`, `QueryRunner`, `SortDirection`, `FilterGroup`, `FieldOf`, `OrderedFieldOf`, `TextFieldOf`, `ValueOf`, `NodeDbErrorInit`, `ConnectionFailure`, `RateLimitInfo`, `Transport`, `TransportRequest`, `TransportResponse`.
+- **Types:** `Query` and `Filter` (types only: they cannot be constructed directly, so a caller cannot hand them raw SQL; get one from `collection.query()`, `collection.where()` or `query.toFilter()`), `Client`, `ClientOptions`, `Credential`, `ReadConsistency`, `SqlOptions`, `Collection`, `CollectionOptions`, `CollectionCallOptions`, `AnyDocument`, `DocumentId`, `Insertable`, `Mutations`, `QueryCallOptions`, `BulkWriteOptions`, `QueryRunner`, `SortDirection`, `FilterGroup`, `FieldOf`, `OrderedFieldOf`, `TextFieldOf`, `ValueOf`, `NodeDbErrorInit`, `ConnectionFailure`, `RateLimitInfo`, `Transport`, `TransportRequest`, `TransportResponse`.
 
 ## Licence
 
