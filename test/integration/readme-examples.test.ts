@@ -40,7 +40,7 @@ describe("the example checker itself", () => {
 
   it("reports a type error in an example, with its README line", async () => {
     const bad = only(
-      '```ts\nimport { createClient } from "@razman/nodedb-ts-client";\ncreateClient({ url: 42 });\n```',
+      '```ts\nimport { createClient } from "nodedb-ts-client";\ncreateClient({ url: 42 });\n```',
     );
     const errors = await typecheckExamples([bad]);
     expect(errors.join("\n")).toMatch(/example-1\.ts/);
@@ -49,7 +49,7 @@ describe("the example checker itself", () => {
 
   it("passes a correct example", async () => {
     const good = only(
-      '```ts\nimport { createClient } from "@razman/nodedb-ts-client";\ncreateClient({ url: "http://localhost:1", credential: "x" });\n```',
+      '```ts\nimport { createClient } from "nodedb-ts-client";\ncreateClient({ url: "http://localhost:1", credential: "x" });\n```',
     );
     expect(await typecheckExamples([good])).toEqual([]);
   });

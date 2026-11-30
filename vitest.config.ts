@@ -9,7 +9,7 @@ export default defineConfig({
         // README examples import the package by name; resolve it to the source.
         resolve: {
           alias: {
-            "@razman/nodedb-ts-client": fileURLToPath(new URL("src/index.ts", import.meta.url)),
+            "nodedb-ts-client": fileURLToPath(new URL("src/index.ts", import.meta.url)),
           },
         },
         test: {

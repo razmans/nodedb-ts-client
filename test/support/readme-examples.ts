@@ -53,7 +53,7 @@ export async function typecheckExamples(examples: readonly Example[]): Promise<s
     new URL("tsconfig.json", DIR),
     JSON.stringify({
       extends: "../tsconfig.json",
-      compilerOptions: { paths: { "@razman/nodedb-ts-client": ["../src/index.ts"] } },
+      compilerOptions: { paths: { "nodedb-ts-client": ["../src/index.ts"] } },
       include: ["./*.ts"],
     }),
   );
