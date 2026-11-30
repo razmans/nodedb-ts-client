@@ -1,5 +1,5 @@
 {
-  "name": "@razman/nodedb-ts-client",
+  "name": "nodedb-ts-client",
   "version": "0.1.0",
   "description": "Typed, injection-safe TypeScript HTTP client for NodeDB.",
   "license": "Apache-2.0",

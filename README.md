@@ -1,4 +1,4 @@
-# @razman/nodedb-ts-client
+# nodedb-ts-client
 
 A typed, injection-safe TypeScript HTTP client for [NodeDB](https://github.com/NodeDB-Lab/nodedb). It reads and writes Documents in a remote NodeDB **Server** from Node.js, with typed Filters, bulk writes, a safe-by-default transport and no runtime dependencies. It ships ESM, CommonJS and bundled type declarations.
 
@@ -38,7 +38,7 @@ You need:
 - **A Credential** with grants on the Collections you will touch. The HTTP API accepts only `Authorization: Bearer <token>`, where the token is an API key (`ndb_...`) or a JWT. There is no HTTP login. To get an API key, connect to the Server over pgwire (for example with `psql`, port 6432 by default) as a user with the right to do so and run `CREATE API KEY FOR <user>`; the key is shown once, so store it in your secret manager. Details are in NodeDB's documentation.
 
 ```sh
-npm install @razman/nodedb-ts-client
+npm install nodedb-ts-client
 ```
 
 The Collection you work with must already exist: the library does no schema management. Create it with Raw SQL (see below).
@@ -93,7 +93,7 @@ The examples assume a local Server and read `NODEDB_URL` and `NODEDB_API_KEY` fr
 ### Create a client and run Raw SQL
 
 ```ts
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480", // https:// anywhere but localhost
@@ -134,7 +134,7 @@ Raw SQL is sent exactly as written. The library escapes nothing in it, so **neve
 `db.collection<T>(name)` gives a typed handle on a Collection. `T` is your Document type and must have an `id` (a `string` or a `number`).
 
 ```ts
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -165,7 +165,7 @@ Every method on a Collection takes an optional last argument `{ database, readCo
 **Ids.** By default `id` is required. Where the Server generates it (schemaless Collections, and strict ones declared `id UUID PRIMARY KEY DEFAULT gen_uuid_v7()`), say so and `id` becomes optional on input:
 
 ```ts
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -208,7 +208,7 @@ Rejected with a `ValidationError`, before any request is sent: `undefined` (also
 `collection.query()` starts an immutable **Query**; `collection.where(...)` is shorthand for `collection.query().where(...)`. Nothing is sent until `find()` or `count()`. Every method returns a **new** Query, so a half-built one can be reused.
 
 ```ts
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -236,7 +236,7 @@ console.log(oslo.length, total); // 1 2
 **Filter cookbook.** Several `where` calls combine with AND. Every value goes through the serializer and every field name is validated, so a value can never change what a Filter means.
 
 ```ts
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -286,7 +286,7 @@ Rules worth knowing:
 **Ordering and paging**
 
 ```ts
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -312,7 +312,7 @@ console.log(page.map((u) => u.name)); // [ "Cy", "Ann" ]
 
 ```ts
 // @check-only
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 type User = { id: string; name: string; age: number; city: string | null };
 const db = createClient({ url: "http://localhost:6480", credential: "x" });
@@ -336,7 +336,7 @@ An untyped Collection (`db.collection("x")`) accepts any field and value, and `f
 ### Update, delete and upsert one Document
 
 ```ts
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -376,7 +376,7 @@ console.log(updated?.text, none, merged?.text, merged?.tags, created.id, removed
 `updateWhere` and `deleteWhere` live on a Query and apply to the Documents its `.where(...)` selects. Each sends **one** statement (several statements would not be atomic) and returns the number of Documents affected, read from the Server's `affected` field. The Server has rarely answered a write that matched nothing with an empty reply instead of `affected: 0`; the library counts that as 0 (details in `docs/server-facts.md`).
 
 ```ts
-import { createClient, ValidationError } from "@razman/nodedb-ts-client";
+import { createClient, ValidationError } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -434,7 +434,7 @@ import {
   createClient,
   QueryError,
   RateLimitError,
-} from "@razman/nodedb-ts-client";
+} from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -469,7 +469,7 @@ Two details that matter:
 Each request times out after `timeoutMs` (default 30000, an integer up to 2147483647). Pass an `AbortSignal` per call to cancel earlier. Both surface as a `ConnectionError`, with `reason` set to `"timeout"` or `"aborted"`. The signal works on `sql`, every Collection method and every Query method.
 
 ```ts
-import { ConnectionError, createClient } from "@razman/nodedb-ts-client";
+import { ConnectionError, createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -502,7 +502,7 @@ A timed-out or aborted write may still have been applied by the Server. Aborting
 - The library never joins separate statements, because the Server accepts `;`-separated statements in one request and a single escaping bug could smuggle in a second one.
 
 ```ts
-import { createClient, serializeValue, ValidationError } from "@razman/nodedb-ts-client";
+import { createClient, serializeValue, ValidationError } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -531,7 +531,7 @@ try {
 
 ```ts
 // @check-only
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 createClient({ url: "http://10.0.0.5:6480", credential: "token", allowInsecure: true });
 ```
@@ -566,7 +566,7 @@ Results are the Server's raw JSON. The library does **not** revive types, becaus
 So on a schemaless Collection, type a nested object field as `string` (or `JSON.parse` on read) and a float field as `string | number`. If you want `T` to match what you read, use a strict Collection. Querying into a stored object still works on the Server.
 
 ```ts
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
@@ -589,7 +589,7 @@ Also on a **schemaless** Collection, `get`, `update` and `delete` look Documents
 **Integers beyond 2^53 lose precision on the way back.** The Server speaks JSON and the client reads it with `JSON.parse`, so a number larger than `Number.MAX_SAFE_INTEGER` (2^53 - 1, which is 9007199254740991) is rounded to the nearest double. A `bigint` you write is stored exactly, but it reads back rounded. If you need exact large integers, store them as strings and convert on your side.
 
 ```ts
-import { createClient } from "@razman/nodedb-ts-client";
+import { createClient } from "nodedb-ts-client";
 
 const db = createClient({
   url: process.env.NODEDB_URL ?? "http://localhost:6480",
