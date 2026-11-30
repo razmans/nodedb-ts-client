@@ -1,5 +1,6 @@
 import { ProtocolError, ValidationError } from "./errors.js";
 import { type FieldOf, Filter, Filterable, filterToSql } from "./filter.js";
+import { buildAssignments } from "./mutations.js";
 import { quoteIdentifier } from "./serializer.js";
 
 export type SortDirection = "asc" | "desc";
@@ -15,6 +16,12 @@ export type QueryRunner = (
   sql: string,
   options?: QueryCallOptions,
 ) => Promise<Record<string, unknown>[]>;
+
+/** Options of a bulk write: the per-call options plus the safety switch. */
+export interface BulkWriteOptions extends QueryCallOptions {
+  /** Required to apply a bulk write to every Document, i.e. when the Query has no `.where(...)`. */
+  all?: boolean;
+}
 
 function checkCount(name: string, value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
@@ -111,6 +118,59 @@ export class Query<T> extends Filterable<T> {
       throw new ProtocolError("Expected one numeric count from the Server");
     }
     return n;
+  }
+
+  /**
+   * Checks the safety guard and builds the ` WHERE ...` part of a bulk write. Throws before
+   * anything is sent when the Query has no conditions and `all: true` was not passed, or when
+   * ordering or paging is set (the Server rejects them on UPDATE and DELETE).
+   */
+  #bulkWhere(what: string, options: BulkWriteOptions | undefined): string {
+    const { order, limit, offset } = this.#paging;
+    if (order.length > 0 || limit !== undefined || offset !== undefined) {
+      throw new ValidationError(`${what} cannot be combined with orderBy, limit or offset`);
+    }
+    const where = this.#where();
+    if (where === "" && options?.all !== true) {
+      throw new ValidationError(
+        `${what} needs a .where(...) condition; pass { all: true } to apply it to every Document`,
+      );
+    }
+    return where;
+  }
+
+  async #affected(sql: string, options: BulkWriteOptions | undefined): Promise<number> {
+    const { all: _all, ...callOptions } = options ?? {};
+    const rows = await this.#run(sql, callOptions);
+    const affected = Number(rows[0]?.affected);
+    if (rows.length !== 1 || !Number.isSafeInteger(affected) || affected < 0) {
+      throw new ProtocolError(
+        `Expected one affected count from the Server but received ${JSON.stringify(rows).slice(0, 200)}`,
+      );
+    }
+    return affected;
+  }
+
+  /**
+   * Changes the given fields of every matching Document with one statement and returns how many
+   * were changed. The patch follows the same rules as `update`. A Query with no `.where(...)`
+   * is refused with a `ValidationError` unless `{ all: true }` is passed; `orderBy`, `limit` and
+   * `offset` are refused too.
+   */
+  async updateWhere(patch: Partial<Omit<T, "id">>, options?: BulkWriteOptions): Promise<number> {
+    const assignments = buildAssignments(patch);
+    const where = this.#bulkWhere("updateWhere", options);
+    return this.#affected(`UPDATE ${this.#table} SET ${assignments}${where}`, options);
+  }
+
+  /**
+   * Removes every matching Document with one statement and returns how many were removed. A Query
+   * with no `.where(...)` is refused with a `ValidationError` unless `{ all: true }` is passed;
+   * `orderBy`, `limit` and `offset` are refused too.
+   */
+  async deleteWhere(options?: BulkWriteOptions): Promise<number> {
+    const where = this.#bulkWhere("deleteWhere", options);
+    return this.#affected(`DELETE FROM ${this.#table}${where}`, options);
   }
 }
 

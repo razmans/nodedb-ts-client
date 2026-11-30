@@ -224,6 +224,7 @@ users.query().orderBy("nope"); // error: no such field
 An untyped Collection (`db.collection("x")`) accepts any field and value, and `find()` returns `AnyDocument[]`.
 
 For writes that apply to the Documents a Filter selects, `query.toFilter()` returns the Filter alone and `filterToSql(filter)` gives its SQL condition (no `WHERE`).
+
 ## Update, delete and upsert one Document
 
 ```ts
@@ -244,6 +245,28 @@ const stored = await notes.upsert({ id: "n9", text: "hello", tags: [] });
 - `upsert` needs an `id` (a `ValidationError` without one). On an existing Document it is a **merge**: the fields you give are overwritten and the fields you leave out keep their value, so it is not a full replace. To replace a Document wholesale, `delete` then `insert`.
 - Ids and values are escaped like everything else, so hostile strings stay data. Each method takes the same optional last argument `{ database, readConsistency, signal }`.
 - A call that times out or is aborted may still have been applied.
+
+## Update and delete many Documents
+
+`updateWhere` and `deleteWhere` live on a Query and apply to the Documents its `.where(...)` selects. Each sends **one** statement (several statements would not be atomic) and returns the number of Documents affected.
+
+```ts
+const notes = db.collection<Note>("notes");
+
+// Only the matching Documents change.
+const changed = await notes.where("text", "like", "draft%").updateWhere({ tags: ["old"] }); // number
+const removed = await notes.where("n", "<", 10).deleteWhere(); // number
+
+// Every Document needs an explicit opt-in.
+await notes.query().deleteWhere({ all: true });
+await notes.query().updateWhere({ tags: [] }, { all: true });
+```
+
+- **Safety guard.** A Query with no conditions is refused with a `ValidationError` before anything is sent, unless you pass `{ all: true }`. An empty group such as `where((f) => f)` or `or()` with no branches already throws when built, so it can never act as "match everything". `where("id", "in", [])` is a real condition that matches nothing (affects 0). `{ all: true }` never widens a Query that has conditions.
+- **No `orderBy`, `limit` or `offset`.** The Server rejects `UPDATE ... LIMIT` and `DELETE ... ORDER BY/LIMIT`, so a Query that sets any of them is a `ValidationError` instead of being applied to more Documents than intended.
+- The patch for `updateWhere` follows the `update` rules: non-empty plain object, no `id`, no `undefined` (use `null`).
+- Values in the patch and the Filter are escaped like everywhere else, so hostile strings stay data.
+- Both take an optional last argument `{ all, database, readConsistency, signal }`. A call that times out or is aborted may still have been applied.
 
 ## Secure connection
 
