@@ -22,8 +22,22 @@ describe("query builder SQL", () => {
 
   it("serializes a comparison through the serializer", async () => {
     const { sent, query } = setup();
-    await query.where("name", "=", "it's").find();
+    await query.where("name", "==", "it's").find();
     expect(sent).toEqual([`SELECT * FROM "users" WHERE "name" = 'it''s'`]);
+  });
+
+  it('writes "==" as the SQL equality sign', async () => {
+    const { sent, query } = setup();
+    await query.where("name", "==", "chicken").find();
+    expect(sent).toEqual([`SELECT * FROM "users" WHERE "name" = 'chicken'`]);
+  });
+
+  it('rejects a single "=" and says to use "=="', () => {
+    const { sent, query } = setup();
+    const attempt = () => query.where("name", "=" as "==", "chicken");
+    expect(attempt).toThrow(ValidationError);
+    expect(attempt).toThrow(/"=="/);
+    expect(sent).toEqual([]);
   });
 
   const sqlOf = async (
@@ -58,12 +72,12 @@ describe("query builder SQL", () => {
     expect(
       await sqlOf((q) =>
         q.where("age", ">", 1).or(
-          (f) => f.where("name", "=", "a"),
-          (f) => f.where("name", "=", "b").where("age", "<", 5),
+          (f) => f.where("name", "==", "a"),
+          (f) => f.where("name", "==", "b").where("age", "<", 5),
         ),
       ),
     ).toBe(where(`"age" > 1 AND ("name" = 'a' OR ("name" = 'b' AND "age" < 5))`));
-    expect(await sqlOf((q) => q.not((f) => f.where("name", "=", "a")))).toBe(
+    expect(await sqlOf((q) => q.not((f) => f.where("name", "==", "a")))).toBe(
       where(`NOT ("name" = 'a')`),
     );
     expect(await sqlOf((q) => q.where((f) => f.where("age", ">", 1).where("age", "<", 5)))).toBe(
@@ -97,7 +111,7 @@ describe("query builder SQL", () => {
   it("never changes a builder it was called on", async () => {
     const { sent, query } = setup();
     const adults = query.where("age", ">=", 18);
-    const named = adults.where("name", "=", "a");
+    const named = adults.where("name", "==", "a");
     const ordered = adults.orderBy("age");
     await adults.find();
     await named.find();
@@ -118,13 +132,13 @@ describe("query builder SQL", () => {
       () => query.limit(2 ** 53),
       () => query.offset(-1),
       () => query.offset("1" as unknown as number),
-      () => query.where("na me" as "name", "=", "x"),
-      () => query.where("name", "=", null as unknown as string),
-      () => query.where("name", "=", undefined as unknown as string),
+      () => query.where("na me" as "name", "==", "x"),
+      () => query.where("name", "==", null as unknown as string),
+      () => query.where("name", "==", undefined as unknown as string),
       () => query.where("age", "in", [1, null as unknown as number]),
       () => query.where("age", "in", "1" as unknown as number[]),
       () => query.where("name", "like", 5 as unknown as string),
-      () => query.where("age", "~" as "=", 1),
+      () => query.where("age", "~" as "==", 1),
       () => query.where((f) => f),
       () => query.or(),
       () => query.or((f) => f),

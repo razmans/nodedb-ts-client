@@ -4,13 +4,18 @@ A typed, injection-safe TypeScript HTTP client for [NodeDB](https://github.com/N
 
 Terms with a capital letter (Server, Database, Collection, Document, Credential, Filter, Raw SQL) are defined in [CONTEXT.md](CONTEXT.md).
 
-> Status: 0.1.0, the first release. The API is small and tested, but it is still 0.x, so minor versions may change it.
+> Status: 0.2.0. The API is small and tested, but it is still 0.x, so minor versions may change it. Since 0.1.0, equality in `where` is written `"=="` instead of `"="`.
 
 ## Contents
 
 - [Set up](#set-up)
   - [Using the library](#using-the-library)
   - [Working on this repository](#working-on-this-repository)
+- [Methods at a glance](#methods-at-a-glance)
+  - [Client](#client)
+  - [Collection: one Document at a time](#collection-one-document-at-a-time)
+  - [Query: many Documents](#query-many-documents)
+  - [Operators for `where`](#operators-for-where)
 - [How to use](#how-to-use)
   - [Create a client and run Raw SQL](#create-a-client-and-run-raw-sql)
   - [Insert and get Documents](#insert-and-get-documents)
@@ -85,6 +90,67 @@ npm run check:package       # publint + are-the-types-wrong, after a build
 **Every example in this README is executed in CI.** The integration test `test/integration/readme-examples.test.ts` extracts each fenced `ts` block, type-checks it against `src/` and runs it against the container, so an example that stops compiling or stops working fails the build. Each block is a standalone module (blocks run in README order, and a few reuse a Collection an earlier block created, as they say). A block whose first line is `// @check-only` is type-checked but not run (it needs something CI does not have, such as an `https` Server). Most blocks begin by dropping their Collection so they can be re-run.
 
 **Releasing.** `.github/workflows/release.yml` publishes to npm with provenance. It runs only when triggered by hand (`workflow_dispatch`), re-runs the full checks first, and needs an `NPM_TOKEN` repository secret. Nothing publishes automatically.
+
+## Methods at a glance
+
+A quick map of every method. The sections under [How to use](#how-to-use) show each one with a working example. In the tables, `T` is your Document type and `opts` is the optional last argument (`database`, `readConsistency`, `signal`).
+
+### Client
+
+| Method                                   | What it does                                                                             | Returns                   |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------- |
+| `createClient({ url, credential, ... })` | Creates the client. Create it once, when your app starts.                                | `Client`                  |
+| `client.sql<T>(sql, opts?)`              | Sends **Raw SQL** exactly as written. Nothing is escaped, so never put user input in it. | `Promise<T[]>` (the rows) |
+| `client.collection<T>(name, options?)`   | Gives you a typed handle on one Collection. Nothing is sent yet.                         | `Collection<T>`           |
+
+### Collection: one Document at a time
+
+| Method              | What it does                                                | Returns                                            | Good to know                                                                                     |
+| ------------------- | ----------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `insert(doc)`       | Stores one Document.                                        | The Document as stored                             | `id` can be left out only where the Server generates it. A duplicate `id` is an error.           |
+| `insertMany(docs)`  | Stores several Documents in one statement.                  | The Documents as stored, in order                  | Every Document needs exactly the same fields. An empty list sends nothing.                       |
+| `get(id)`           | Fetches one Document by `id`.                               | The Document, or `null` if there is none           | A missing Document is not an error.                                                              |
+| `update(id, patch)` | Changes the fields in `patch` on one Document.              | The updated Document, or `null` if there is none   | `patch` must be a non-empty plain object and must not contain `id`. `null` sets a field to null. |
+| `delete(id)`        | Removes one Document by `id`.                               | `true` if one was removed, `false` if none existed |                                                                                                  |
+| `upsert(doc)`       | Writes a Document whether or not its `id` exists.           | The Document as stored                             | `id` is required. On an existing Document it **merges**: fields you leave out keep their value.  |
+| `query()`           | Starts a [Query](#query-many-documents) on this Collection. | `Query<T>`                                         | Nothing is sent until you call `find`, `count`, `updateWhere` or `deleteWhere`.                  |
+| `where(...)`        | Shorthand for `query().where(...)`.                         | `Query<T>`                                         |                                                                                                  |
+
+### Query: many Documents
+
+Every Query method returns a **new** Query, so a half-built Query can be reused. Nothing is sent until one of the last four methods below.
+
+| Method                          | What it does                                                       | Returns                                   | Good to know                                                                                                                                                        |
+| ------------------------------- | ------------------------------------------------------------------ | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `where(field, operator, value)` | Adds a condition. Several `where` calls are combined with AND.     | `Query<T>`                                | Field names and value types are checked against `T`. See the [operators](#operators-for-where).                                                                     |
+| `where(group)`                  | Adds a group of conditions, all combined with AND.                 | `Query<T>`                                | The group is a function that builds on an empty Filter. It needs at least one condition.                                                                            |
+| `or(branch1, branch2, ...)`     | Adds a condition that holds when **at least one** branch holds.    | `Query<T>`                                | Conditions inside one branch are combined with AND. It needs at least one branch.                                                                                   |
+| `not(branch)`                   | Adds a condition that holds when the branch does **not** hold.     | `Query<T>`                                |                                                                                                                                                                     |
+| `orderBy(field, direction?)`    | Sorts the results. Direction is `"asc"` (the default) or `"desc"`. | `Query<T>`                                | Call it again to add a tie-breaking field.                                                                                                                          |
+| `limit(n)`                      | Returns at most `n` Documents.                                     | `Query<T>`                                | `n` must be a non-negative whole number.                                                                                                                            |
+| `offset(n)`                     | Skips the first `n` Documents.                                     | `Query<T>`                                | Use it with `orderBy`, or the order is not defined.                                                                                                                 |
+| `toFilter()`                    | The conditions of this Query, without ordering or paging.          | `Filter<T>`                               |                                                                                                                                                                     |
+| `find(opts?)`                   | **Runs** the Query and returns the matching Documents.             | `Promise<T[]>`                            |                                                                                                                                                                     |
+| `count(opts?)`                  | **Runs** the Query and counts the matching Documents.              | `Promise<number>`                         | Ordering is ignored. `limit` or `offset` makes it throw `ValidationError`.                                                                                          |
+| `updateWhere(patch, opts?)`     | **Changes** every matching Document.                               | `Promise<number>` (how many changed)      | Throws `ValidationError` if there is no `.where(...)`, unless you pass `{ all: true }`. Same patch rules as `update`. `orderBy`, `limit` and `offset` are rejected. |
+| `deleteWhere(opts?)`            | **Removes** every matching Document.                               | `Promise<number>` (how many were removed) | Same guard and same rejections as `updateWhere`.                                                                                                                    |
+
+Both bulk writes send **one** statement, and a call that times out may still have been applied. `{ all: true }` only matters when there is no `.where(...)`. It never widens a Query that has conditions.
+
+### Operators for `where`
+
+Equality is written `"=="`, not `"="`. A single `"="` is rejected with a `ValidationError` (and is a type error in TypeScript). The Server still receives a single `=`.
+
+| Operator          | Example                                   | Meaning                                    | Good to know                                                                                                                                     |
+| ----------------- | ----------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `==`              | `where("animal", "==", "chicken")`        | Equal to                                   | `null` is not allowed; use `is null`.                                                                                                            |
+| `!=`              | `where("animal", "!=", "chicken")`        | Not equal to                               | `null` is not allowed. A Document where the field is **missing** does not match, but one where it is an explicit `null` does.                    |
+| `>` `>=` `<` `<=` | `where("age", ">=", 18)`                  | Greater than, at least, less than, at most | Only for string, number, bigint and Date fields.                                                                                                 |
+| `in`              | `where("city", "in", ["Oslo", "Bergen"])` | Equal to any value in the list             | `in []` matches nothing. A `null` in the list is rejected.                                                                                       |
+| `not in`          | `where("city", "not in", ["Oslo"])`       | Equal to none of the values in the list    | `not in []` matches everything. A `null` in the list is rejected.                                                                                |
+| `like`            | `where("name", "like", "An%")`            | Matches a text pattern                     | Only for string fields. `%` and `_` are wildcards, and the library cannot escape them, so handle them yourself if the pattern comes from a user. |
+| `is null`         | `where("city", "is null")`                | The field is null **or missing**           | Takes no value.                                                                                                                                  |
+| `is not null`     | `where("city", "is not null")`            | The field has a value                      | Takes no value.                                                                                                                                  |
 
 ## How to use
 
@@ -228,7 +294,7 @@ await users.insertMany([
 
 const adults = users.where("age", ">=", 18); // a Query; nothing sent yet
 
-const oslo = await adults.where("city", "=", "Oslo").find(); // User[]
+const oslo = await adults.where("city", "==", "Oslo").find(); // User[]
 const total = await adults.count(); // number; `adults` is unchanged
 console.log(oslo.length, total); // 1 2
 ```
@@ -246,31 +312,31 @@ const db = createClient({
 type User = { id: string; name: string; age: number; city: string | null };
 const users = db.collection<User>("users"); // the Collection from the previous example
 
-await users.where("name", "=", "Ann").find(); // also "!=", ">", ">=", "<", "<="
+await users.where("name", "==", "Ann").find(); // also "!=", ">", ">=", "<", "<="
 await users.where("city", "in", ["Oslo", "Lima"]).find(); // also "not in"
 await users.where("name", "like", "A%").find(); // % and _ are wildcards
 await users.where("city", "is null").find(); // also "is not null"
-await users.where("age", ">", 18).where("city", "=", "Oslo").find(); // AND
+await users.where("age", ">", 18).where("city", "==", "Oslo").find(); // AND
 
 // OR and NOT take branches, each built on an empty Filter.
 await users
   .query()
   .or(
-    (f) => f.where("city", "=", "Oslo"),
+    (f) => f.where("city", "==", "Oslo"),
     (f) => f.where("age", ">", 60).where("city", "is null"), // a branch's own conditions are ANDed
   )
   .find();
 await users
   .query()
-  .not((f) => f.where("city", "=", "Oslo"))
+  .not((f) => f.where("city", "==", "Oslo"))
   .find();
 
 // Group conditions inside where, to nest freely.
 await users
   .where((f) =>
     f.where("age", ">", 18).or(
-      (g) => g.where("name", "=", "Ann"),
-      (g) => g.where("name", "=", "Bob"),
+      (g) => g.where("name", "==", "Ann"),
+      (g) => g.where("name", "==", "Bob"),
     ),
   )
   .find();
@@ -278,7 +344,7 @@ await users
 
 Rules worth knowing:
 
-- Compare with `null` using `"is null"` / `"is not null"`. `where("city", "=", null)` is a type error and throws `ValidationError` at run time.
+- Compare with `null` using `"is null"` / `"is not null"`. `where("city", "==", null)` is a type error and throws `ValidationError` at run time.
 - **An `in []` Filter matches nothing**, and `not in []` matches everything, as set logic says. (The Server rejects `IN ()`, so the library writes `1 = 0` / `1 = 1`.) A `null` inside an `in` list throws `ValidationError`.
 - **Negative Filters follow the Server, not strict three-valued SQL.** A Document with an explicit `null` matches `!=`, `not in` and NOT LIKE, while a Document where the field is missing matches `not(...)` but not `!=` or `not in`. `is null` matches both. The library does not normalise this; see [docs/server-facts.md](docs/server-facts.md).
 - Values are compared as the Server stores them (see [What comes back](#what-comes-back-read-back-quirks-and-number-precision)); a float on a schemaless Collection is stored as a string, so compare it as one.
@@ -321,12 +387,12 @@ const users = db.collection<User>("users");
 // @ts-expect-error no such field
 users.where("agee", ">", 18);
 // @ts-expect-error age is a number
-users.where("age", "=", "18");
+users.where("age", "==", "18");
 users.where("name", ">", "A"); // fine: strings are ordered
 // @ts-expect-error like needs a string field
 users.where("age", "like", "1%");
 // @ts-expect-error use "is null"
-users.where("city", "=", null);
+users.where("city", "==", null);
 // @ts-expect-error no such field
 users.query().orderBy("nope");
 ```
@@ -396,7 +462,7 @@ await jobs.insertMany([
 
 // Only the matching Documents change.
 const changed = await jobs.where("n", "<", 10).updateWhere({ state: "old" }); // 2
-const removed = await jobs.where("state", "=", "old").deleteWhere(); // 2
+const removed = await jobs.where("state", "==", "old").deleteWhere(); // 2
 
 // A Query with no conditions is refused unless you opt in explicitly.
 try {
@@ -516,12 +582,12 @@ await accounts.insert({ id: "a1", name: "Ann" });
 
 // A hostile value stays data: it matches no one, and nothing else happens.
 const hostile = "x' OR '1'='1";
-console.log((await accounts.where("name", "=", hostile).find()).length); // 0
+console.log((await accounts.where("name", "==", hostile).find()).length); // 0
 console.log(serializeValue(hostile)); // 'x'' OR ''1''=''1'
 
 // A hostile identifier is refused before any request is sent.
 try {
-  accounts.where("name\" = 'x' --" as "name", "=", "y");
+  accounts.where("name\" = 'x' --" as "name", "==", "y");
 } catch (err) {
   console.log(err instanceof ValidationError); // true
 }

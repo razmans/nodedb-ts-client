@@ -50,7 +50,7 @@ describe.each(Object.entries(kinds))("bulk writes on a %s Collection", (_kind, m
   it("updateWhere changes only matching Documents and returns the count", async () => {
     const c = await make();
     await seed(c);
-    const n = await c.where("group", "=", "a").updateWhere({ text: "changed", tags: ["t"] });
+    const n = await c.where("group", "==", "a").updateWhere({ text: "changed", tags: ["t"] });
     expect(n).toBe(3);
     const docs = await byId(c);
     for (const id of ["a1", "a2", "a3"])
@@ -61,7 +61,7 @@ describe.each(Object.entries(kinds))("bulk writes on a %s Collection", (_kind, m
   it("updateWhere returns 0 and changes nothing when nothing matches", async () => {
     const c = await make();
     await seed(c);
-    expect(await c.where("group", "=", "zzz").updateWhere({ text: "changed" })).toBe(0);
+    expect(await c.where("group", "==", "zzz").updateWhere({ text: "changed" })).toBe(0);
     expect(await c.where("group", "in", []).updateWhere({ text: "changed" })).toBe(0);
     expect(Object.values(await byId(c)).every((d) => d.text === "x")).toBe(true);
   });
@@ -82,7 +82,7 @@ describe.each(Object.entries(kinds))("bulk writes on a %s Collection", (_kind, m
     const n = await c
       .query()
       .or(
-        (f) => f.where("id", "=", "a1"),
+        (f) => f.where("id", "==", "a1"),
         (f) => f.where("id", "like", "b%"),
       )
       .deleteWhere();
@@ -91,7 +91,7 @@ describe.each(Object.entries(kinds))("bulk writes on a %s Collection", (_kind, m
     expect(
       await c
         .query()
-        .not((f) => f.where("id", "=", "a2"))
+        .not((f) => f.where("id", "==", "a2"))
         .updateWhere({ n: 99 }),
     ).toBe(1);
     expect((await byId(c)).a3?.n).toBe(99);
@@ -122,7 +122,7 @@ describe.each(Object.entries(kinds))("bulk writes on a %s Collection", (_kind, m
   it("refuses orderBy, limit and offset without sending", async () => {
     const c = await make();
     await seed(c);
-    const q = c.where("group", "=", "a");
+    const q = c.where("group", "==", "a");
     await expect(q.limit(1).deleteWhere()).rejects.toBeInstanceOf(ValidationError);
     await expect(q.orderBy("n").updateWhere({ n: 0 })).rejects.toBeInstanceOf(ValidationError);
     expect(await c.query().count()).toBe(5);
@@ -131,7 +131,7 @@ describe.each(Object.entries(kinds))("bulk writes on a %s Collection", (_kind, m
   it("applies the update patch rules", async () => {
     const c = await make();
     await seed(c);
-    const q = c.where("group", "=", "a");
+    const q = c.where("group", "==", "a");
     await expect(q.updateWhere({})).rejects.toBeInstanceOf(ValidationError);
     await expect(q.updateWhere({ id: "z" } as never)).rejects.toBeInstanceOf(ValidationError);
     await expect(q.updateWhere({ text: undefined } as never)).rejects.toBeInstanceOf(
@@ -145,11 +145,11 @@ describe.each(Object.entries(kinds))("bulk writes on a %s Collection", (_kind, m
     const c = await make();
     await seed(c);
     await c.update("a1", { text: s });
-    expect(await c.where("text", "=", s).updateWhere({ text: `${s}!` })).toBe(1);
+    expect(await c.where("text", "==", s).updateWhere({ text: `${s}!` })).toBe(1);
     expect((await byId(c)).a1?.text).toBe(`${s}!`);
-    expect(await c.where("text", "=", `${s}!`).updateWhere({ n: 7 })).toBe(1);
-    expect(await c.where("text", "=", s).deleteWhere()).toBe(0);
-    expect(await c.where("text", "=", `${s}!`).deleteWhere()).toBe(1);
+    expect(await c.where("text", "==", `${s}!`).updateWhere({ n: 7 })).toBe(1);
+    expect(await c.where("text", "==", s).deleteWhere()).toBe(0);
+    expect(await c.where("text", "==", `${s}!`).deleteWhere()).toBe(1);
     expect(await c.query().count()).toBe(4);
   });
 });
