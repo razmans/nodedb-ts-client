@@ -83,7 +83,7 @@ Pinned by `test/integration/query.test.ts`.
 ## Escaping
 
 - String literal: double every `'`. Backslash is a literal character (no escape processing, so do not double it). Unicode, emoji, `"` and raw newlines are fine. `E'...'` strings are unsupported (400).
-- Identifier: wrap in `"` and double any `"`. Quoting is case-preserving; unquoted identifiers fold to lowercase, so `"Users"` and `users` are different Collections.
+- Identifier: wrap in `"`. Quoting is case-preserving; unquoted identifiers fold to lowercase, so `"Users"` and `users` are different Collections. Do **not** try to escape a `"` inside an identifier: `CREATE COLLECTION "a""b"` is a 400 (`identifier must not contain double quotes`), and although a doubled `"` in a field name happened to work on a schemaless Collection in the pinned image, it is not a supported path. The library therefore refuses any identifier that does not match `^[A-Za-z_][A-Za-z0-9_]{0,62}$` (a `ValidationError`) and never needs to escape one.
 - `schema.table` names are rejected (400); `--` and `/* */` comments are accepted; empty SQL is a 400.
 
 ## Multiple statements

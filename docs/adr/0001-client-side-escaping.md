@@ -11,7 +11,7 @@ The **Server**'s `POST /v1/query` endpoint and its WebSocket RPC accept bare SQL
 ## Consequences
 
 - Injection safety rests on the escaper, so it is the most heavily tested code in the library: arbitrary strings, quotes, backslashes and unicode must round-trip, and a hostile **Filter** value must never change which **Documents** match.
-- The escaper must follow the Server's dialect, not standard SQL assumptions: double `'` only, backslash is literal, `E'...'` is unsupported, identifiers are double-quoted with `"` doubled.
+- The escaper must follow the Server's dialect, not standard SQL assumptions: double `'` only, backslash is literal, `E'...'` is unsupported, identifiers are validated against `^[A-Za-z_][A-Za-z0-9_]{0,62}$` and then double-quoted. A `"` is never escaped, because the Server rejects identifiers that contain one (so the library refuses them first).
 - Nested objects are sent as JSON string literals and arrays as `ARRAY[...]`; on schemaless **Collections** a nested object reads back as a JSON string.
 - Because a multi-statement request is accepted, an escaping bug could let a value smuggle a second statement, so the library never concatenates unescaped input.
 - A Server upgrade can change the dialect; the integration tests in `test/integration/server-facts.test.ts` are the tripwire.
