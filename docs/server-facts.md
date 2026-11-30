@@ -62,6 +62,16 @@ Recommended serialisation: JSON string literal for plain objects, `ARRAY[...]` f
 - A top-level float (`2.5`) is stored and returned as the string `"2.5"` on a schemaless Collection and as a real number in a strict `FLOAT` column.
 - A bigint beyond 2^53 is stored exactly (written as a bare digit literal and read back by the Server), but the HTTP JSON the client parses holds a double, so it reads back rounded.
 
+## Filters, ordering and count (found in ticket #8)
+
+Pinned by `test/integration/query.test.ts`.
+
+- `AND`, `OR`, `NOT (...)`, parentheses, `IN`, `NOT IN`, `LIKE`, `NOT LIKE`, `IS [NOT] NULL`, `<>` and `!=`, multi-column `ORDER BY`, `LIMIT`, `OFFSET` (also without `LIMIT`) and `LIMIT 0` all work. `SELECT COUNT(*) AS "n" FROM c WHERE ...` returns `[{"n": <number>}]`, and `0` for no match.
+- An empty `IN ()` is a parse error, so an empty list is rendered as the constant `1 = 0` (for `in`) or `1 = 1` (for `not in`); both are accepted.
+- Negative comparisons are not three-valued SQL. A Document with an **explicit null** field matches `<>`, `NOT IN` and `NOT LIKE`; a Document where the field is **missing** matches `NOT (field = x)` but not `<>` or `NOT IN`. `IS NULL` matches both the explicit null and the missing field. The library does not normalise this.
+- `x IN (1, NULL)` is accepted, but the library rejects a `null` inside an `in` list because `NOT IN` with a null is a classic never-matches trap in SQL.
+- `LIKE` uses `%` and `_` as wildcards; how to escape them literally was not verified.
+
 ## Escaping
 
 - String literal: double every `'`. Backslash is a literal character (no escape processing, so do not double it). Unicode, emoji, `"` and raw newlines are fine. `E'...'` strings are unsupported (400).

@@ -27,6 +27,22 @@ export {
   type RateLimitInfo,
   ValidationError,
 } from "./errors.js";
+export {
+  type FieldOf,
+  Filter,
+  type FilterGroup,
+  filterToSql,
+  type OrderedFieldOf,
+  type TextFieldOf,
+  type ValueOf,
+} from "./filter.js";
+export {
+  createQuery,
+  Query,
+  type QueryCallOptions,
+  type QueryRunner,
+  type SortDirection,
+} from "./query-builder.js";
 export { quoteIdentifier, serializeField, serializeValue } from "./serializer.js";
 export {
   createFetchTransport,
