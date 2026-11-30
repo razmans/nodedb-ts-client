@@ -1,4 +1,11 @@
 import {
+  type AnyDocument,
+  type Collection,
+  type CollectionOptions,
+  createCollection,
+  type DocumentId,
+} from "./collection.js";
+import {
   AuthenticationError,
   ConnectionError,
   NodeDbError,
@@ -47,6 +54,14 @@ export interface SqlOptions {
 export interface Client {
   /** Runs Raw SQL as-is and returns the rows the Server sends back. */
   sql<T = Record<string, unknown>>(sql: string, options?: SqlOptions): Promise<T[]>;
+  /**
+   * A typed handle on a Collection. `T` is the Document type and must have an `id`. Pass
+   * `G = true` with `{ generatedId: true }` when the Server generates ids, so `insert` may omit it.
+   */
+  collection<T extends { id: DocumentId } = AnyDocument, G extends boolean = false>(
+    name: string,
+    options?: CollectionOptions<G>,
+  ): Collection<T, G>;
 }
 
 function parseErrorBody(body: string): { message: string; code?: string } {
@@ -95,7 +110,7 @@ export function createClient(options: ClientOptions): Client {
   const transport = options.transport ?? createFetchTransport();
   const endpoint = `${base.origin}${base.pathname.replace(/\/+$/, "")}/v1/query`;
 
-  return {
+  const client: Client = {
     async sql<T = Record<string, unknown>>(
       sql: string,
       callOptions: SqlOptions = {},
@@ -209,5 +224,14 @@ export function createClient(options: ClientOptions): Client {
       }
       throw new QueryError(message, init);
     },
+    collection<T extends { id: DocumentId } = AnyDocument, G extends boolean = false>(
+      name: string,
+      _options?: CollectionOptions<G>,
+    ): Collection<T, G> {
+      return createCollection<T, G>(name, (statement, callOptions) =>
+        client.sql<Record<string, unknown>>(statement, callOptions),
+      );
+    },
   };
+  return client;
 }

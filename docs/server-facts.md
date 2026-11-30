@@ -53,6 +53,15 @@ Recommended serialisation: JSON string literal for plain objects, `ARRAY[...]` f
 - **Schemaless Collection**: a nested object comes back as a JSON-encoded **string** (`"meta":"{\"a\":1}"`), whichever form was used to write it. Arrays of strings and integers come back as real arrays. `meta->'b'->>'c'` still traverses into it in `WHERE`, so querying works; reading needs a `JSON.parse`, and the library cannot tell a string that happens to hold JSON from a stored object.
 - **Quirk**: floats and objects inside an array are stringified: `[1, 2.5, true, null, {k:'v'}]` reads back as `[1,"2.5",true,null,"{\"k\":\"v\"}"]`.
 
+## Multi-row INSERT and point lookups (found in ticket #7)
+
+- `INSERT INTO c (cols) VALUES (...), (...) RETURNING *` works and returns the rows in input order. The column list is shared, so every row has the same fields; a missing value would have to be `NULL`, which stores an explicit null (and `id` of `NULL` stores a null id, so never send that).
+- A multi-row INSERT is **all-or-nothing** in every failure tried on the pinned single-node image: a duplicate key against an existing Document, a duplicate inside the statement, a type mismatch and a NOT NULL violation (strict). Nothing was written. This is observed behaviour, not a documented guarantee, so treat it as image-specific.
+- `RETURNING *` in a non-final statement of a `;`-separated request swallows the rest of the request (400 `invalid RETURNING list`). Use one statement per request when `RETURNING` is needed.
+- On a **schemaless** Collection a point lookup (`WHERE "id" = 'x'`) returns the Document **without** a Server-generated `id` (it is the storage key, not part of the body). Scans (`SELECT *`, `WHERE "id" IN ('x')`, ranges) and `RETURNING` do include it. `get` therefore uses `IN (x)`. Strict Collections are not affected.
+- A top-level float (`2.5`) is stored and returned as the string `"2.5"` on a schemaless Collection and as a real number in a strict `FLOAT` column.
+- A bigint beyond 2^53 is stored exactly (written as a bare digit literal and read back by the Server), but the HTTP JSON the client parses holds a double, so it reads back rounded.
+
 ## Escaping
 
 - String literal: double every `'`. Backslash is a literal character (no escape processing, so do not double it). Unicode, emoji, `"` and raw newlines are fine. `E'...'` strings are unsupported (400).

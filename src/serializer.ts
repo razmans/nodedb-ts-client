@@ -62,3 +62,83 @@ export function quoteIdentifier(name: string): string {
   }
   return `"${name}"`;
 }
+
+const MAX_DEPTH = 64;
+
+function isPlainObject(value: object): value is Record<string, unknown> {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function jsonString(value: string): string {
+  if (LONE_SURROGATE.test(value)) {
+    throw new ValidationError("String contains a lone surrogate and cannot be encoded as UTF-8");
+  }
+  return JSON.stringify(value);
+}
+
+// Our own JSON writer, because JSON.stringify drops undefined, turns NaN into null and throws
+// on bigint. Every value is checked, so nothing is silently changed.
+function toJson(value: unknown, depth: number, path: object[]): string {
+  if (depth > MAX_DEPTH)
+    throw new ValidationError(`Value is nested deeper than ${MAX_DEPTH} levels`);
+  switch (typeof value) {
+    case "string":
+      return jsonString(value);
+    case "number":
+      if (!Number.isFinite(value)) {
+        throw new ValidationError(`Cannot serialize non-finite number (${String(value)})`);
+      }
+      return String(value);
+    case "bigint":
+      return value.toString();
+    case "boolean":
+      return value ? "true" : "false";
+    case "object": {
+      if (value === null) return "null";
+      if (value instanceof Date) {
+        if (Number.isNaN(value.getTime()))
+          throw new ValidationError("Cannot serialize an invalid Date");
+        return JSON.stringify(value.toISOString());
+      }
+      if (path.includes(value)) throw new ValidationError("Cannot serialize a circular structure");
+      const next = [...path, value];
+      if (Array.isArray(value)) {
+        return `[${value.map((item) => toJson(item, depth + 1, next)).join(",")}]`;
+      }
+      if (!isPlainObject(value)) {
+        throw new ValidationError(`Cannot serialize ${describe(value)} as a JSON value`);
+      }
+      const members = Object.keys(value).map(
+        (key) => `${jsonString(key)}:${toJson(value[key], depth + 1, next)}`,
+      );
+      return `{${members.join(",")}}`;
+    }
+    default:
+      throw new ValidationError(`Cannot serialize ${typeof value}`);
+  }
+}
+
+function serializeElement(value: unknown, depth: number, path: object[]): string {
+  if (depth > MAX_DEPTH)
+    throw new ValidationError(`Value is nested deeper than ${MAX_DEPTH} levels`);
+  if (Array.isArray(value)) {
+    if (path.includes(value)) throw new ValidationError("Cannot serialize a circular structure");
+    const next = [...path, value];
+    return `ARRAY[${value.map((item) => serializeElement(item, depth + 1, next)).join(", ")}]`;
+  }
+  if (typeof value === "object" && value !== null && !(value instanceof Date)) {
+    return quoteString(toJson(value, depth, path));
+  }
+  return serializeValue(value);
+}
+
+/**
+ * Serialize a Document field value: a scalar as `serializeValue` does, an array as `ARRAY[...]`,
+ * and a plain object as a JSON string literal (the form the Server accepts at any depth in both
+ * INSERT and UPDATE). Nested Date becomes an ISO-8601 string, bigint an exact number literal.
+ * Anything unsupported, at any depth, throws `ValidationError`.
+ */
+export function serializeField(value: unknown): string {
+  return serializeElement(value, 0, []);
+}

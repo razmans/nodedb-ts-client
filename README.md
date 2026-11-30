@@ -2,7 +2,7 @@
 
 A TypeScript HTTP client for [NodeDB](https://github.com/NodeDB-Lab/nodedb): typed, injection-safe CRUD against a remote NodeDB **Server**. Terms such as Server, Collection and Document are defined in [CONTEXT.md](CONTEXT.md).
 
-> Status: early (0.x). Only Raw SQL and the safe transport are implemented so far; the public API may change freely.
+> Status: early (0.x). Raw SQL, the safe transport and `insert` / `insertMany` / `get` are implemented so far; the public API may change freely.
 
 ## Install
 
@@ -65,6 +65,86 @@ const eventual = await db.sql<User>("SELECT id, name FROM users", {
 ```
 
 `sql` sends Raw SQL as-is: the library does not escape anything for you, so never splice untrusted input into the string.
+
+## Insert and get Documents
+
+`client.collection<T>(name)` gives a typed handle on a **Collection**. The Collection must already exist (the library does no schema management; create it with Raw SQL).
+
+```ts
+import { createClient } from "@razman/nodedb-ts-client";
+
+const db = createClient({ url: "http://localhost:6480", credential: process.env.NODEDB_API_KEY! });
+
+// Defining a Document type: a type alias with an `id` (string or number).
+type Note = { id: string; text: string; tags: string[] };
+
+await db.sql("CREATE COLLECTION notes"); // schemaless
+const notes = db.collection<Note>("notes");
+
+const stored = await notes.insert({ id: "n1", text: "it's fine", tags: ["a", "b"] });
+const same = await notes.get("n1"); // Note, or null when there is no such Document
+const missing = await notes.get("nope"); // null
+
+// Several Documents with one call; results come back in input order.
+await notes.insertMany([
+  { id: "n2", text: "two", tags: [] },
+  { id: "n3", text: "three", tags: ["x"] },
+]);
+```
+
+Every method takes an optional last argument `{ database, readConsistency, signal }`, as `sql` does.
+
+### Ids
+
+By default `id` is required in the type. Where the Server generates it, say so and `id` becomes optional on input only:
+
+```ts
+// Schemaless Collections, and strict ones declared with `id UUID PRIMARY KEY DEFAULT gen_uuid_v7()`.
+const events = db.collection<Note, true>("events", { generatedId: true });
+const e = await events.insert({ text: "no id given", tags: [] });
+e.id; // "42" on a schemaless Collection (a numeric string), a UUID v7 on a strict one
+```
+
+`generatedId` only changes the types. A strict Collection with no default id rejects an omitted `id` with a `QueryError` (409); a duplicate `id` is a `QueryError` (409) as well.
+
+### Supported value types
+
+| You pass                              | Written as                               | Notes                                                                                 |
+| ------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| `string`                              | quoted literal, `'` doubled              | any Unicode; lone surrogates are rejected                                             |
+| finite `number`, `boolean`, `null`    | bare literal                             |                                                                                       |
+| `bigint`                              | exact digits                             | stored exactly, but reads back as a double: see "2^53" below                          |
+| `Date`                                | ISO-8601 UTC string                      | reads back as a **string**; type the field as `string`                                |
+| array                                 | `ARRAY[...]`                             | elements may be any supported value; an object inside an array is stored as JSON text |
+| plain object (`{}` or null prototype) | JSON string literal, nested to any depth | `Date` inside becomes an ISO string, `bigint` an exact number                         |
+
+Rejected with `ValidationError`, before any request is sent: `undefined` (also nested; give `null` instead), `NaN`, `Infinity`, functions, symbols, `Map`, `Set`, `Uint8Array`, class instances, boxed primitives, an invalid `Date`, a circular structure, nesting deeper than 64 levels, and a field name that is not `[A-Za-z_][A-Za-z0-9_]{0,62}`. A Document must be a non-empty plain object.
+
+### What comes back
+
+Results are the Server's raw JSON. The library does **not** revive types, because it cannot tell a stored object from a string that merely looks like JSON. What the Server returns depends on the Collection kind:
+
+| Value you wrote              | Schemaless Collection                                       | Strict Collection (`JSON` / `ARRAY` / `FLOAT` columns) |
+| ---------------------------- | ----------------------------------------------------------- | ------------------------------------------------------ |
+| nested object                | a JSON **string** (`"{\"a\":1}"`): `JSON.parse` it yourself | the object                                             |
+| array of strings or integers | the array                                                   | the array                                              |
+| float inside an array        | stringified (`[1, "2.5"]`)                                  | the array                                              |
+| top-level float (`2.5`)      | the string `"2.5"`                                          | the number                                             |
+| `Date`                       | ISO string                                                  | ISO string                                             |
+
+So on a schemaless Collection, type a nested object field as `string` (or use `JSON.parse` on read) and a float field as `string | number`; if you want `T` to match what you read, use a strict Collection. Querying into the stored object still works server-side.
+
+**2^53.** The Server speaks JSON and the client reads it with `JSON.parse`, so integers beyond 2^53 lose precision on the way back (they are stored exactly). Convert on your side if you need them.
+
+### `insertMany`: one statement, validated up front
+
+`insertMany` sends **one** `INSERT ... VALUES (...), (...) RETURNING *` statement.
+
+- Every Document must have exactly the same fields (the statement shares one column list). Give an absent optional field as an explicit `null`; a mismatch throws `ValidationError`. Mixing Documents with and without `id` is such a mismatch.
+- All Documents are serialized and validated before anything is sent, so a `ValidationError` means nothing was written.
+- Atomicity is the **Server's** behaviour, not something the library can promise. On the pinned image (NodeDB 0.6.2, single node) a statement the Server rejects at run time (duplicate key, type mismatch, NOT NULL) wrote nothing, which the integration tests check. That is observed, not documented, so do not rely on it on other versions or clusters. HTTP has no transactions, and the library never splits or retries a batch. By contrast, `;`-separated multi-statement requests are **not** atomic on a run-time failure.
+- A call that times out or is aborted may still have been applied; check before repeating it.
+- An empty list returns `[]` and sends nothing.
 
 ## Secure connection
 

@@ -7,6 +7,14 @@ export {
   type ReadConsistency,
   type SqlOptions,
 } from "./client.js";
+export type {
+  AnyDocument,
+  Collection,
+  CollectionCallOptions,
+  CollectionOptions,
+  DocumentId,
+  Insertable,
+} from "./collection.js";
 export {
   AuthenticationError,
   ConnectionError,
@@ -19,7 +27,7 @@ export {
   type RateLimitInfo,
   ValidationError,
 } from "./errors.js";
-export { quoteIdentifier, serializeValue } from "./serializer.js";
+export { quoteIdentifier, serializeField, serializeValue } from "./serializer.js";
 export {
   createFetchTransport,
   type Transport,
