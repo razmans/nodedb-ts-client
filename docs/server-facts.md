@@ -62,6 +62,14 @@ Recommended serialisation: JSON string literal for plain objects, `ARRAY[...]` f
 - A top-level float (`2.5`) is stored and returned as the string `"2.5"` on a schemaless Collection and as a real number in a strict `FLOAT` column.
 - A bigint beyond 2^53 is stored exactly (written as a bare digit literal and read back by the Server), but the HTTP JSON the client parses holds a double, so it reads back rounded.
 
+## UPSERT, UPDATE of arrays and ids (found in ticket #9)
+
+- `UPSERT INTO c (cols) VALUES (...) RETURNING *` works on schemaless and strict Collections and returns the full stored Document. Without `RETURNING` it returns `[{"tag":"UPSERT","type":"execution"}]`.
+- On an existing Document UPSERT is a **merge**, not a replace: the given fields are overwritten and fields not given keep their value. On an absent id it inserts.
+- UPSERT without an `id`, or with `id` NULL, is a 409 on a strict Collection (`primary key 'id' cannot be NULL or omitted`), but on a **schemaless** Collection a NULL id is stored as a null id. The library therefore requires a non-null `id` for `upsert` itself. An unknown column on a strict Collection is a 400.
+- Bracket-form arrays (`SET tags = ['z']`) **do work** in UPDATE SET, as does `ARRAY['z']`; the library uses `ARRAY[...]`.
+- `UPDATE ... SET id = 'x'` is a 409 (`primary_key_immutable`), on both kinds.
+
 ## Escaping
 
 - String literal: double every `'`. Backslash is a literal character (no escape processing, so do not double it). Unicode, emoji, `"` and raw newlines are fine. `E'...'` strings are unsupported (400).
@@ -75,6 +83,5 @@ Recommended serialisation: JSON string literal for plain objects, `ARRAY[...]` f
 ## Not verified
 
 - NUL bytes and dollar-quoted strings in literals.
-- Bracket-form array literals in UPDATE SET (`SET tags = ['z']`).
 - CORS support (only matters for later browser work).
 - `NaN`/`Infinity` and `bigint` handling beyond 2^53.

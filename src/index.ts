@@ -27,6 +27,7 @@ export {
   type RateLimitInfo,
   ValidationError,
 } from "./errors.js";
+export type { Mutations } from "./mutations.js";
 export { quoteIdentifier, serializeField, serializeValue } from "./serializer.js";
 export {
   createFetchTransport,

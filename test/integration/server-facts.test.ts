@@ -348,3 +348,48 @@ describe("multi-row INSERT and point lookups (found in ticket #7)", () => {
     ]);
   });
 });
+
+describe("UPSERT, bracket arrays and primary-key updates (found in ticket #9)", () => {
+  for (const kind of ["schemaless", "strict"] as const) {
+    it(`UPSERT RETURNING * merges into an existing Document and inserts an absent one (${kind})`, async () => {
+      const c =
+        kind === "strict"
+          ? await strict("up_st", "id TEXT PRIMARY KEY, name TEXT, n INT")
+          : await schemaless("up_sl");
+      await db().sql(`UPSERT INTO ${c} (id, name, n) VALUES ('u', 'A', 1)`);
+      const merged = await db().sql(`UPSERT INTO ${c} (id, name) VALUES ('u', 'B') RETURNING *`);
+      expect(merged).toEqual([{ id: "u", name: "B", n: 1 }]);
+      const fresh = await db().sql(`UPSERT INTO ${c} (id, name) VALUES ('v', 'C') RETURNING *`);
+      expect(fresh[0]).toMatchObject({ id: "v", name: "C" });
+    });
+
+    it(`UPSERT with a NULL id: strict rejects with 409, schemaless stores a null id (${kind})`, async () => {
+      const c =
+        kind === "strict"
+          ? await strict("up_noid_st", "id TEXT PRIMARY KEY, name TEXT")
+          : await schemaless("up_noid_sl");
+      const attempt = db().sql(`UPSERT INTO ${c} (id, name) VALUES (NULL, 'x') RETURNING *`);
+      if (kind === "strict") await expect(attempt).rejects.toMatchObject({ status: 409 });
+      else expect(await attempt).toEqual([{ id: null, name: "x" }]);
+    });
+  }
+
+  it("bracket-form arrays work in UPDATE SET, as does ARRAY[...]", async () => {
+    const c = await strict("br_arr", "id TEXT PRIMARY KEY, tags ARRAY");
+    await db().sql(`INSERT INTO ${c} (id) VALUES ('a')`);
+    expect(await db().sql(`UPDATE ${c} SET tags = ['z'] WHERE id IN ('a') RETURNING *`)).toEqual([
+      { id: "a", tags: ["z"] },
+    ]);
+    expect(
+      await db().sql(`UPDATE ${c} SET tags = ARRAY['x','y'] WHERE id IN ('a') RETURNING *`),
+    ).toEqual([{ id: "a", tags: ["x", "y"] }]);
+  });
+
+  it("UPDATE cannot change the primary key (409 primary_key_immutable)", async () => {
+    const c = await schemaless("pk_imm");
+    await db().sql(`INSERT INTO ${c} (id, n) VALUES ('a', 1)`);
+    await expect(
+      db().sql(`UPDATE ${c} SET id = 'b' WHERE id IN ('a') RETURNING *`),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+});

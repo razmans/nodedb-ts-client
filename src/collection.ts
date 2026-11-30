@@ -1,4 +1,5 @@
 import { ProtocolError, ValidationError } from "./errors.js";
+import { createMutations, type Mutations } from "./mutations.js";
 import { quoteIdentifier, serializeField, serializeValue } from "./serializer.js";
 
 /** The types an `id` can have on a Document. */
@@ -30,7 +31,8 @@ export interface CollectionCallOptions {
   signal?: AbortSignal;
 }
 
-export interface Collection<T extends { id: DocumentId }, G extends boolean = false> {
+export interface Collection<T extends { id: DocumentId }, G extends boolean = false>
+  extends Mutations<T> {
   /** Stores one Document and returns it as stored, including a Server-generated `id`. */
   insert(doc: Insertable<T, G>, options?: CollectionCallOptions): Promise<T>;
   /**
@@ -92,6 +94,7 @@ export function createCollection<T extends { id: DocumentId }, G extends boolean
   }
 
   return {
+    ...createMutations<T>(name, run),
     async insert(doc, options) {
       const [stored] = await insertRows([doc], options);
       return stored as T;
