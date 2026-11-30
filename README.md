@@ -146,6 +146,85 @@ So on a schemaless Collection, type a nested object field as `string` (or use `J
 - A call that times out or is aborted may still have been applied; check before repeating it.
 - An empty list returns `[]` and sends nothing.
 
+## Find Documents with a Filter
+
+`collection.query()` starts an immutable **Query**; `collection.where(...)` is shorthand for `collection.query().where(...)`. Nothing is sent until `find()` or `count()`. Every method returns a **new** Query, so a half-built one can be reused.
+
+```ts
+type User = { id: string; name: string; age: number; city: string | null };
+const users = db.collection<User>("users");
+
+const adults = users.where("age", ">=", 18); // a Query, nothing sent yet
+
+const oslo = await adults.where("city", "=", "Oslo").find(); // User[]
+const total = await adults.count(); // number; `adults` is unchanged
+```
+
+### Filter cookbook
+
+Several `where` calls combine with AND. Every value goes through the serializer and every field name is validated, so a value can never change what a Filter means.
+
+```ts
+users.where("name", "=", "Ann"); // also "!=", ">", ">=", "<", "<="
+users.where("city", "in", ["Oslo", "Lima"]); // also "not in"
+users.where("name", "like", "A%"); // % and _ are wildcards
+users.where("city", "is null"); // also "is not null"
+users.where("age", ">", 18).where("city", "=", "Oslo"); // AND
+
+// OR and NOT take branches, each built on an empty Filter.
+users.query().or(
+  (f) => f.where("city", "=", "Oslo"),
+  (f) => f.where("age", ">", 60).where("city", "is null"), // a branch's own conditions are ANDed
+);
+users.query().not((f) => f.where("city", "=", "Oslo"));
+
+// Group conditions inside where, to nest freely.
+users.where((f) =>
+  f.where("age", ">", 18).or(
+    (g) => g.where("name", "=", "Ann"),
+    (g) => g.where("name", "=", "Bob"),
+  ),
+);
+```
+
+Rules worth knowing:
+
+- Compare with `null` using `"is null"` / `"is not null"`; `where("city", "=", null)` is a type error and throws `ValidationError` at run time.
+- **Empty lists.** `where(f, "in", [])` matches nothing and `where(f, "not in", [])` matches everything, as set logic says (the Server rejects `IN ()`, so the library writes `1 = 0` / `1 = 1`). A `null` inside an `in` list throws `ValidationError`.
+- Negative comparisons follow the Server, not strict SQL: a Document with an explicit `null` matches `!=` and `not in`, while a Document where the field is missing matches `not(...)` but not `!=`. See `docs/server-facts.md`.
+- Values read back as the Server returns them (see "What comes back"); a float on a schemaless Collection is stored as a string, so compare it as one.
+
+### Ordering and paging
+
+```ts
+const page = await users
+  .where("age", ">=", 18)
+  .orderBy("age", "desc") // direction defaults to "asc"
+  .orderBy("name") // extra calls add tie-breakers
+  .limit(20)
+  .offset(40) // page 3 of 20
+  .find();
+```
+
+`limit` and `offset` must be non-negative safe integers (`ValidationError` otherwise). Without an `orderBy`, which Documents fall on a page is up to the Server, so always order when paging. `count()` ignores ordering and throws `ValidationError` if `limit` or `offset` is set.
+
+### Compile-time checking
+
+Field names and value types come from your Document type:
+
+```ts
+users.where("agee", ">", 18); // error: no such field
+users.where("age", "=", "18"); // error: age is a number
+users.where("name", ">", "A"); // fine: strings are ordered
+users.where("age", "like", "1%"); // error: like needs a string field
+users.where("city", "=", null); // error: use "is null"
+users.query().orderBy("nope"); // error: no such field
+```
+
+An untyped Collection (`db.collection("x")`) accepts any field and value, and `find()` returns `AnyDocument[]`.
+
+For writes that apply to the Documents a Filter selects, `query.toFilter()` returns the Filter alone and `filterToSql(filter)` gives its SQL condition (no `WHERE`).
+
 ## Secure connection
 
 The client refuses plain `http://` for any host except `localhost`, `127.0.0.1` and `::1`, because the Credential would cross the network unencrypted. `createClient` throws a `ValidationError` for such a URL. Use `https://`; if you really run on a trusted private network without TLS, opt out explicitly:

@@ -1,4 +1,5 @@
 import { ProtocolError, ValidationError } from "./errors.js";
+import { createQuery, type Query } from "./query-builder.js";
 import { quoteIdentifier, serializeField, serializeValue } from "./serializer.js";
 
 /** The types an `id` can have on a Document. */
@@ -41,6 +42,10 @@ export interface Collection<T extends { id: DocumentId }, G extends boolean = fa
   insertMany(docs: readonly Insertable<T, G>[], options?: CollectionCallOptions): Promise<T[]>;
   /** Returns the Document with this `id`, or `null` when there is none. */
   get(id: T["id"], options?: CollectionCallOptions): Promise<T | null>;
+  /** Starts an empty Query on this Collection: add Filters, ordering and paging, then `find` or `count`. */
+  query(): Query<T>;
+  /** Shorthand for `query().where(...)`. */
+  where: Query<T>["where"];
 }
 
 type SqlRunner = (
@@ -92,6 +97,11 @@ export function createCollection<T extends { id: DocumentId }, G extends boolean
   }
 
   return {
+    query: () => createQuery<T>(name, run),
+    where: ((...args: unknown[]) =>
+      (createQuery<T>(name, run).where as (...a: unknown[]) => Query<T>)(
+        ...args,
+      )) as Query<T>["where"],
     async insert(doc, options) {
       const [stored] = await insertRows([doc], options);
       return stored as T;
