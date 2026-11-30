@@ -281,3 +281,70 @@ describe("multiple statements in one request", () => {
     expect(ids).toEqual(["dup", "new"]);
   });
 });
+
+describe("multi-row INSERT and point lookups (found in ticket #7)", () => {
+  it("a multi-row VALUES insert with RETURNING returns the rows in order", async () => {
+    const c = await schemaless("mr_ret");
+    expect(
+      await db().sql(`INSERT INTO ${c} (id, n) VALUES ('a', 1), ('b', 2) RETURNING *`),
+    ).toEqual([
+      { id: "a", n: 1 },
+      { id: "b", n: 2 },
+    ]);
+  });
+
+  it("a multi-row insert is all-or-nothing for a duplicate key, on both kinds of Collection", async () => {
+    for (const c of [await schemaless("mr_atom_sl"), await strict("mr_atom_st")]) {
+      await db().sql(`INSERT INTO ${c} (id, n) VALUES ('old', 0)`);
+      await expect(
+        db().sql(`INSERT INTO ${c} (id, n) VALUES ('new', 1), ('old', 2), ('other', 3)`),
+      ).rejects.toThrow(/409/);
+      expect((await db().sql<{ id: string }>(`SELECT id FROM ${c}`)).map((r) => r.id)).toEqual([
+        "old",
+      ]);
+    }
+  });
+
+  it("a multi-row insert is all-or-nothing for a type mismatch on a strict Collection", async () => {
+    const c = await strict("mr_atom_ty");
+    await expect(
+      db().sql(`INSERT INTO ${c} (id, n) VALUES ('a', 1), ('b', 'oops'), ('c', 3)`),
+    ).rejects.toThrow(/400/);
+    expect(await db().sql(`SELECT id FROM ${c}`)).toEqual([]);
+  });
+
+  it("a multi-row insert stores NULL for an omitted-as-NULL field and a NULL id as a null id", async () => {
+    const c = await schemaless("mr_null");
+    expect(await db().sql(`INSERT INTO ${c} (id, n) VALUES (NULL, 7) RETURNING *`)).toEqual([
+      { id: null, n: 7 },
+    ]);
+  });
+
+  it("RETURNING * in a non-final statement swallows the rest of a multi-statement request", async () => {
+    const c = await schemaless("ms_ret");
+    await expect(
+      db().sql(
+        `INSERT INTO ${c} (id) VALUES ('a') RETURNING *; INSERT INTO ${c} (id) VALUES ('b')`,
+      ),
+    ).rejects.toThrow(/invalid RETURNING list/);
+  });
+
+  it("on a schemaless Collection a point lookup `id = x` drops a Server-generated id; `id IN (x)` keeps it", async () => {
+    const c = await schemaless("pt_lookup");
+    const id = (await db().sql<{ id: string }>(`INSERT INTO ${c} (t) VALUES ('x') RETURNING *`))[0]
+      ?.id;
+    expect(await db().sql(`SELECT * FROM ${c} WHERE "id" = '${id}'`)).toEqual([{ t: "x" }]);
+    expect(await db().sql(`SELECT * FROM ${c} WHERE "id" IN ('${id}')`)).toEqual([{ id, t: "x" }]);
+  });
+
+  it("a float is stringified on a schemaless Collection and real on a strict one", async () => {
+    const sl = await schemaless("fl_sl");
+    const st = await strict("fl_st", "id TEXT PRIMARY KEY, f FLOAT");
+    expect(await db().sql(`INSERT INTO ${sl} (id, f) VALUES ('a', 2.5) RETURNING *`)).toEqual([
+      { id: "a", f: "2.5" },
+    ]);
+    expect(await db().sql(`INSERT INTO ${st} (id, f) VALUES ('a', 2.5) RETURNING *`)).toEqual([
+      { id: "a", f: 2.5 },
+    ]);
+  });
+});
