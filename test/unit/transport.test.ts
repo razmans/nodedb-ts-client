@@ -18,6 +18,7 @@ describe("client over an injected Transport", () => {
     const db = createClient({
       url: "http://h:6480/",
       credential: "ndb_k",
+      allowInsecure: true,
       database: "d1",
       transport,
     });
@@ -34,7 +35,12 @@ describe("client over an injected Transport", () => {
 
   it("omits Database header and read_consistency when unset, and the per-call Database wins", async () => {
     const { transport, requests } = fakeTransport();
-    const db = createClient({ url: "http://h:6480", credential: "k", transport });
+    const db = createClient({
+      url: "http://h:6480",
+      credential: "k",
+      allowInsecure: true,
+      transport,
+    });
     await db.sql("SELECT 1");
     await db.sql("SELECT 1", { database: "o" });
     expect(requests[0]?.headers["X-NodeDB-Database"]).toBeUndefined();
@@ -45,7 +51,12 @@ describe("client over an injected Transport", () => {
   it("never caches the Credential", async () => {
     const { transport, requests } = fakeTransport();
     let n = 0;
-    const db = createClient({ url: "http://h", credential: async () => `t${++n}`, transport });
+    const db = createClient({
+      url: "http://h",
+      credential: async () => `t${++n}`,
+      allowInsecure: true,
+      transport,
+    });
     await db.sql("SELECT 1");
     await db.sql("SELECT 1");
     expect(requests.map((r) => r.headers.Authorization)).toEqual(["Bearer t1", "Bearer t2"]);
@@ -55,7 +66,12 @@ describe("client over an injected Transport", () => {
     const transport: Transport = {
       send: async () => ({ status: 404, body: '{"error":"collection \\"x\\" does not exist"}' }),
     };
-    const db = createClient({ url: "http://h", credential: "k", transport });
+    const db = createClient({
+      url: "http://h",
+      credential: "k",
+      allowInsecure: true,
+      transport,
+    });
     await expect(db.sql("SELECT * FROM x")).rejects.toThrow(/404.*does not exist/);
   });
 });
