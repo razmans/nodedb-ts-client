@@ -45,6 +45,7 @@
     "@biomejs/biome": "^2.6.9",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "fast-check": "^4.11.0",
     "pg": "^8.23.1",
     "publint": "^0.3.25",
     "tsup": "^9.0.0",
