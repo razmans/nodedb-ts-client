@@ -1,0 +1,71 @@
+# Server facts
+
+What the pinned **Server** image (`farhansyah/nodedb:0.6.2`) actually does for the SQL the library will generate. Every fact below is pinned by a repeatable integration test in `test/integration/server-facts.test.ts`; run `npm run test:integration` against a live container. If the image is bumped and a test fails, this document is stale: update both together.
+
+All requests go through `POST /v1/query`. A successful response is `{"status":"ok","rows":[...]}`; a failure is an HTTP 4xx with `{"error":"..."}`.
+
+## Decision: RETURNING
+
+`RETURNING` works for INSERT, UPDATE and DELETE on both schemaless and strict Collections (it is not limited to CRDT Collections as the docs suggest). `RETURNING *` and a column list (`RETURNING id, name`) both work. UPDATE returns the post-update Document, DELETE the removed one.
+
+So `insert` and `update` can use `RETURNING *` and need no follow-up `get`, with one quirk for zero-row UPDATE (below).
+
+Without `RETURNING`, writes return one row `{"affected": N}`.
+
+## Zero-row UPDATE and DELETE
+
+| Statement matching 0 Documents     | Rows returned                                                                            |
+| ---------------------------------- | ---------------------------------------------------------------------------------------- |
+| `UPDATE ... WHERE ...`             | `[{"affected":0}]`                                                                       |
+| `DELETE ... WHERE ...`             | `[{"affected":0}]`                                                                       |
+| `UPDATE ... WHERE ... RETURNING *` | **`[{"result":"{\"affected\":0}"}]`** (quirk: not an empty array; `result` is JSON text) |
+| `DELETE ... WHERE ... RETURNING *` | `[]`                                                                                     |
+
+Same on schemaless and strict. Consequences:
+
+- `delete(id)` returning a boolean: use `DELETE ... RETURNING id` and test `rows.length > 0`, or use the `affected` count.
+- `update(id, patch)` returning the Document or `null`: with `RETURNING *`, a zero-row result is the `{result}` quirk row, so a Document must be recognised by its `id`, not by "any row present". Using the `affected` count (no `RETURNING`) plus a `get` avoids the quirk.
+
+## id generation
+
+| Collection kind                                        | `id` omitted                                                                                                                                                                                 |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schemaless                                             | The Server assigns a numeric string (`"6"`, `"13"`), from a counter. Visible only via `RETURNING`; a plain INSERT reports just `affected: 1`. Works for both `(cols) VALUES` and brace form. |
+| Strict, `TEXT` or `BIGINT PRIMARY KEY` with no default | Rejected: 409 `primary key 'id' cannot be NULL or omitted`.                                                                                                                                  |
+| Strict, `id UUID PRIMARY KEY DEFAULT gen_uuid_v7()`    | The Server generates a UUID v7, returned via `RETURNING`.                                                                                                                                    |
+
+A duplicate primary key is a 409.
+
+## Nested objects and arrays
+
+Two literal forms exist for INSERT; UPDATE has one.
+
+- **INSERT brace form**: `INSERT INTO c { id: 'o1', meta: {a: 1, b: {c: 'd'}}, tags: ['p','q'] }`. Keys are unquoted, nesting works, arrays are bracketed. Only one object per statement (a second one is a 400).
+- **INSERT `(cols) VALUES (...)`**: a flat object literal `{a: 1}` parses, but a nested one (`{a: 1, b: {c: 'd'}}`) is a 400 parse error. Arrays use `ARRAY['p','q']` (`ARRAY[]` for empty).
+- **JSON string literal**: `'{"a":1,"b":{"c":"d"}}'` (with `'` doubled) works for any depth in INSERT VALUES and in UPDATE SET.
+- **UPDATE SET**: an object literal (`SET meta = {z: 1}`) is a 400 parse error. Use a JSON string literal, and `ARRAY[...]` for arrays.
+
+Recommended serialisation: JSON string literal for plain objects, `ARRAY[...]` for arrays, in both INSERT and UPDATE.
+
+### How values read back
+
+- **Strict Collection with `JSON` / `ARRAY` columns**: real objects and arrays (`"meta":{"a":1,...}`, `"tags":["x","y"]`).
+- **Schemaless Collection**: a nested object comes back as a JSON-encoded **string** (`"meta":"{\"a\":1}"`), whichever form was used to write it. Arrays of strings and integers come back as real arrays. `meta->'b'->>'c'` still traverses into it in `WHERE`, so querying works; reading needs a `JSON.parse`, and the library cannot tell a string that happens to hold JSON from a stored object.
+- **Quirk**: floats and objects inside an array are stringified: `[1, 2.5, true, null, {k:'v'}]` reads back as `[1,"2.5",true,null,"{\"k\":\"v\"}"]`.
+
+## Escaping
+
+- String literal: double every `'`. Backslash is a literal character (no escape processing, so do not double it). Unicode, emoji, `"` and raw newlines are fine. `E'...'` strings are unsupported (400).
+- Identifier: wrap in `"` and double any `"`. Quoting is case-preserving; unquoted identifiers fold to lowercase, so `"Users"` and `users` are different Collections.
+- `schema.table` names are rejected (400); `--` and `/* */` comments are accepted; empty SQL is a 400.
+
+## Multiple statements
+
+`;`-separated statements in one request are accepted and their rows are concatenated in one array. A parse or plan error in any statement rejects the whole request before anything runs. A **runtime** failure (e.g. duplicate key in the second statement) does **not** roll back earlier statements: a request is not atomic and HTTP has no BEGIN/COMMIT. Do not rely on multi-statement requests for atomicity.
+
+## Not verified
+
+- NUL bytes and dollar-quoted strings in literals.
+- Bracket-form array literals in UPDATE SET (`SET tags = ['z']`).
+- CORS support (only matters for later browser work).
+- `NaN`/`Infinity` and `bigint` handling beyond 2^53.
