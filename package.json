@@ -3,10 +3,28 @@
   "version": "0.1.0",
   "description": "Typed, injection-safe TypeScript HTTP client for NodeDB.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/razmans/nodedb-ts-client.git"
+  },
+  "homepage": "https://github.com/razmans/nodedb-ts-client#readme",
+  "bugs": {
+    "url": "https://github.com/razmans/nodedb-ts-client/issues"
+  },
+  "keywords": [
+    "nodedb",
+    "database",
+    "client",
+    "typescript",
+    "sql",
+    "http",
+    "query-builder",
+    "injection-safe"
+  ],
   "type": "module",
   "sideEffects": false,
   "engines": {
-    "node": ">=20"
+    "node": ">=20.3"
   },
   "files": [
     "dist",
@@ -28,6 +46,10 @@
       }
     },
     "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "scripts": {
     "build": "tsup",

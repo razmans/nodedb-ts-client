@@ -39,9 +39,9 @@ jobs:
       - run: npm run check:package
       - run: npm test
       - run: npm run test:integration
-      - name: Smoke-test the built package on Node 20
+      - name: Smoke-test the built package on the minimum Node (20.3.0)
         run: |
-          nvm_node=$(npx --yes node@20 -p process.version)
+          nvm_node=$(npx --yes node@20.3.0 -p process.version)
           echo "Running on $nvm_node"
-          npx --yes node@20 -e "const m=require('./dist/index.cjs'); if(!m.PACKAGE_NAME) process.exit(1)"
-          npx --yes node@20 --input-type=module -e "import {PACKAGE_NAME} from './dist/index.js'; if(!PACKAGE_NAME) process.exit(1)"
+          npx --yes node@20.3.0 -e "const m=require('./dist/index.cjs'); if(typeof m.createClient!=='function') process.exit(1)"
+          npx --yes node@20.3.0 --input-type=module -e "import {createClient} from './dist/index.js'; if(typeof createClient!=='function') process.exit(1)"
