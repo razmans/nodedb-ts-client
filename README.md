@@ -2,7 +2,7 @@
 
 A TypeScript HTTP client for [NodeDB](https://github.com/NodeDB-Lab/nodedb): typed, injection-safe CRUD against a remote NodeDB **Server**. Terms such as Server, Collection and Document are defined in [CONTEXT.md](CONTEXT.md).
 
-> Status: early scaffold (0.x). The public API is not implemented yet and may change freely.
+> Status: early (0.x). Only Raw SQL is implemented so far; the public API may change freely.
 
 ## Install
 
@@ -11,6 +11,41 @@ npm install @razman/nodedb-ts-client
 ```
 
 The package has no runtime dependencies and ships ESM, CommonJS and bundled type declarations.
+
+## Quick start
+
+### What the Server needs first
+
+- A running NodeDB **Server** reachable over HTTP, with TLS enabled for anything beyond local development (see NodeDB's [documentation](https://github.com/NodeDB-Lab/nodedb) on TLS).
+- A user or API key with grants on the Collections you will touch. The HTTP API accepts only `Authorization: Bearer <token>` (an API key such as `ndb_...`, or a JWT); there is no HTTP login. Create a key over pgwire, for example `CREATE API KEY FOR myuser`, as described in NodeDB's docs.
+
+### Create a client and run Raw SQL
+
+```ts
+import { createClient } from "@razman/nodedb-ts-client";
+
+const db = createClient({
+  url: "https://db.example.com:6480",
+  // A string, or a sync/async function returning one. A function is called on
+  // every request and never cached, so rotating tokens just work.
+  credential: () => process.env.NODEDB_API_KEY!,
+  // Optional default Database, sent as the X-NodeDB-Database header.
+  database: "default",
+});
+
+type User = { id: string; name: string };
+
+// First call: rows come back typed as User[].
+const users = await db.sql<User>("SELECT id, name FROM users");
+
+// Per-call Database override and read consistency.
+const eventual = await db.sql<User>("SELECT id, name FROM users", {
+  database: "analytics",
+  readConsistency: "eventual", // "strong" | "eventual" | `bounded_staleness:${seconds}`
+});
+```
+
+`sql` sends Raw SQL as-is: the library does not escape anything for you, so never splice untrusted input into the string. A non-2xx response throws an `Error` containing the status and the Server's message.
 
 ## Supported Node versions
 
