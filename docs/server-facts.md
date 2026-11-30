@@ -21,6 +21,8 @@ Without `RETURNING`, writes return one row `{"affected": N}`.
 | `UPDATE ... WHERE ... RETURNING *` | **`[{"result":"{\"affected\":0}"}]`** (quirk: not an empty array; `result` is JSON text) |
 | `DELETE ... WHERE ... RETURNING *` | `[]`                                                                                     |
 
+**Intermittent empty reply (seen twice, not reproduced).** Twice a write that matched nothing (a zero-match `DELETE` on a schemaless Collection in a local run under heavy load, and a zero-match `UPDATE` in a GitHub Actions run) came back as `[]` instead of `[{"affected":0}]`. The local run's Server log held `ReturningRows msgpack decode failed ... Key 'affected' not found`. About 250 zero-match and real-match writes since, run in parallel under a 1-CPU limit, all returned the normal shape. Nothing has been seen to return `[]` for a write that changed Documents, so `updateWhere` and `deleteWhere` count an empty reply as 0. If a Server version ever returns `[]` for a write that did change Documents, the count would be too low; the data itself is unaffected. Any other reply without a valid count is a `ProtocolError`.
+
 Same on schemaless and strict. Consequences:
 
 - `delete(id)` returning a boolean: use `DELETE ... RETURNING id` and test `rows.length > 0`, or use the `affected` count.

@@ -142,6 +142,10 @@ export class Query<T> extends Filterable<T> {
   async #affected(sql: string, options: BulkWriteOptions | undefined): Promise<number> {
     const { all: _all, ...callOptions } = options ?? {};
     const rows = await this.#run(sql, callOptions);
+    // The Server normally answers `[{ affected: N }]`. It has been seen to answer `[]` for a write
+    // that matched nothing (see docs/server-facts.md), so an empty reply counts as 0. Any other
+    // reply without a valid count is still a ProtocolError.
+    if (rows.length === 0) return 0;
     const affected = Number(rows[0]?.affected);
     if (rows.length !== 1 || !Number.isSafeInteger(affected) || affected < 0) {
       throw new ProtocolError(

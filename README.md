@@ -371,7 +371,7 @@ console.log(updated?.text, none, merged?.text, merged?.tags, created.id, removed
 
 ### Update and delete many Documents
 
-`updateWhere` and `deleteWhere` live on a Query and apply to the Documents its `.where(...)` selects. Each sends **one** statement (several statements would not be atomic) and returns the number of Documents affected, read from the Server's `affected` field.
+`updateWhere` and `deleteWhere` live on a Query and apply to the Documents its `.where(...)` selects. Each sends **one** statement (several statements would not be atomic) and returns the number of Documents affected, read from the Server's `affected` field. The Server has rarely answered a write that matched nothing with an empty reply instead of `affected: 0`; the library counts that as 0 (details in `docs/server-facts.md`).
 
 ```ts
 import { createClient, ValidationError } from "@razman/nodedb-ts-client";

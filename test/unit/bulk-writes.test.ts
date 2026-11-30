@@ -93,10 +93,23 @@ describe("bulk write SQL", () => {
     expect(sent).toEqual([]);
   });
 
-  it("throws a ProtocolError when the Server reply has no affected count", async () => {
+  it("counts an empty Server reply as 0 affected (observed for writes that match nothing)", async () => {
     const { query } = setup([]);
-    await expect(query.where("age", ">", 1).deleteWhere()).rejects.toMatchObject({
-      name: "ProtocolError",
-    });
+    expect(await query.where("age", ">", 1).deleteWhere()).toBe(0);
+    expect(await query.where("age", ">", 1).updateWhere({ age: 2 })).toBe(0);
+  });
+
+  it("throws a ProtocolError when a non-empty Server reply has no valid affected count", async () => {
+    for (const reply of [
+      [{}],
+      [{ affected: "x" }],
+      [{ affected: -1 }],
+      [{ affected: 1 }, { affected: 2 }],
+    ]) {
+      const { query } = setup(reply);
+      await expect(query.where("age", ">", 1).deleteWhere()).rejects.toMatchObject({
+        name: "ProtocolError",
+      });
+    }
   });
 });
